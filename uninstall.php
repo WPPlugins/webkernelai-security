@@ -14,6 +14,8 @@ $legacy_options = [
 	'wk_security_hardening_config',
 	'wk_taxonomy_controls_config',
 	'wk_text_controls_config',
+	'wk_advanced_security_config',
+	'wk_advanced_security_history',
 	'wka_db_schema_version',
 	'wk_allowed_origin',
 ];
@@ -27,6 +29,8 @@ $prefixed_options = [
 	'webkernelai_security_hardening_config',
 	'webkernelai_security_taxonomy_controls_config',
 	'webkernelai_security_text_controls_config',
+	'webkernelai_security_advanced_security_config',
+	'webkernelai_security_advanced_security_history',
 	'webkernelai_security_options_migrated',
 ];
 

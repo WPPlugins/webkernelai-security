@@ -149,7 +149,47 @@ class WebKernelAI_Security_API {
 			[
 				'methods'             => 'POST',
 				'callback'            => [ $this, 'csp_report' ],
-				'permission_callback' => '__return_true',
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_public_csp_report_access' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/advanced-security',
+			[
+				'methods'             => [ 'GET', 'POST' ],
+				'callback'            => [ $this, 'advanced_security' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/advanced-security/production-lock',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'advanced_security_production_lock' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/advanced-security/history',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'advanced_security_history' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/advanced-security/rollback',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'advanced_security_rollback' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
 			]
 		);
 
@@ -210,6 +250,10 @@ class WebKernelAI_Security_API {
 					'security-hardening',
 					'security-hardening-reset-defaults',
 					'security-headers-apply',
+					'advanced-security',
+					'advanced-security-production-lock',
+					'advanced-security-history',
+					'advanced-security-rollback',
 					'text-controls',
 					'cache-clear',
 				],
@@ -305,6 +349,11 @@ class WebKernelAI_Security_API {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function control_config( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
 		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
 		if ( is_wp_error( $origin_check ) ) {
 			return $origin_check;
@@ -410,6 +459,11 @@ class WebKernelAI_Security_API {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function security_hardening( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
 		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
 		if ( is_wp_error( $origin_check ) ) {
 			return $origin_check;
@@ -447,6 +501,11 @@ class WebKernelAI_Security_API {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function security_hardening_reset_defaults( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
 		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
 		if ( is_wp_error( $origin_check ) ) {
 			return $origin_check;
@@ -470,6 +529,11 @@ class WebKernelAI_Security_API {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function security_headers_apply( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
 		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
 		if ( is_wp_error( $origin_check ) ) {
 			return $origin_check;
@@ -571,6 +635,11 @@ class WebKernelAI_Security_API {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function taxonomy_controls( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
 		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
 		if ( is_wp_error( $origin_check ) ) {
 			return $origin_check;
@@ -608,6 +677,11 @@ class WebKernelAI_Security_API {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function text_controls( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
 		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
 		if ( is_wp_error( $origin_check ) ) {
 			return $origin_check;
@@ -646,6 +720,11 @@ class WebKernelAI_Security_API {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function cache_clear( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
 		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
 		if ( is_wp_error( $origin_check ) ) {
 			return $origin_check;
@@ -721,6 +800,144 @@ class WebKernelAI_Security_API {
 				'errors'        => $errors,
 				'manual_action' => 'If CDN/server cache is enabled, clear it from your hosting/CDN panel.',
 				'message'       => $message,
+			]
+		);
+	}
+
+	/**
+	 * GET/POST advanced security controls.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function advanced_security( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		if ( 'GET' === $request->get_method() ) {
+			return rest_ensure_response(
+				[
+					'status' => 'ok',
+					'config' => get_option( WebKernelAI_Security_Options::ADVANCED_SECURITY_CONFIG, WebKernelAI_Security_Auth::default_advanced_security_config() ),
+				]
+			);
+		}
+
+		$config = $request->get_param( 'config' );
+		if ( ! is_array( $config ) ) {
+			return new WP_Error( 'webkernelai_security_invalid_advanced_security_config', __( 'config must be an object.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		$sanitized = WebKernelAI_Security_Auth::sanitize_advanced_security_config( $config );
+		$current   = get_option( WebKernelAI_Security_Options::ADVANCED_SECURITY_CONFIG, WebKernelAI_Security_Auth::default_advanced_security_config() );
+		if ( is_array( $current ) ) {
+			WebKernelAI_Security_Auth::push_advanced_security_history( $current, 'manual-save-backup' );
+		}
+		update_option( WebKernelAI_Security_Options::ADVANCED_SECURITY_CONFIG, $sanitized );
+		WebKernelAI_Security_Auth::push_advanced_security_history( $sanitized, 'manual-save' );
+
+		return rest_ensure_response(
+			[
+				'status' => 'saved',
+				'config' => $sanitized,
+			]
+		);
+	}
+
+	/**
+	 * POST one-click strict production lock profile.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function advanced_security_production_lock( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		$profile = WebKernelAI_Security_Auth::production_lock_security_config();
+		$current = get_option( WebKernelAI_Security_Options::ADVANCED_SECURITY_CONFIG, WebKernelAI_Security_Auth::default_advanced_security_config() );
+		if ( is_array( $current ) ) {
+			WebKernelAI_Security_Auth::push_advanced_security_history( $current, 'production-lock-backup' );
+		}
+		update_option( WebKernelAI_Security_Options::ADVANCED_SECURITY_CONFIG, $profile );
+		WebKernelAI_Security_Auth::push_advanced_security_history( $profile, 'production-lock' );
+
+		return rest_ensure_response(
+			[
+				'status'  => 'locked',
+				'message' => 'Production lock profile applied.',
+				'config'  => $profile,
+			]
+		);
+	}
+
+	/**
+	 * GET advanced security policy history.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function advanced_security_history( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		return rest_ensure_response(
+			[
+				'status'  => 'ok',
+				'history' => WebKernelAI_Security_Auth::get_advanced_security_history(),
+			]
+		);
+	}
+
+	/**
+	 * POST rollback advanced security policy using history_id.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function advanced_security_rollback( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		$history_id = (string) $request->get_param( 'history_id' );
+		$config     = WebKernelAI_Security_Auth::rollback_advanced_security_config( $history_id );
+		if ( is_wp_error( $config ) ) {
+			return $config;
+		}
+
+		return rest_ensure_response(
+			[
+				'status'  => 'rolled-back',
+				'config'  => $config,
+				'history' => WebKernelAI_Security_Auth::get_advanced_security_history(),
 			]
 		);
 	}

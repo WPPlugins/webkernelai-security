@@ -33,7 +33,6 @@ class WebKernelAI_Security_SEO {
 		add_action( 'wp_head', [ __CLASS__, 'render_meta' ], 0 );
 		add_action( 'template_redirect', [ __CLASS__, 'handle_random_page_controls' ], 0 );
 		add_action( 'template_redirect', [ __CLASS__, 'maybe_render_llms_txt' ], 1 );
-		add_action( 'send_headers', [ __CLASS__, 'apply_security_headers' ], 20 );
 		add_filter( 'wp_headers', [ __CLASS__, 'filter_wp_headers' ], 20, 2 );
 		add_filter( 'robots_txt', [ __CLASS__, 'filter_robots_txt' ], 9999, 2 );
 
@@ -337,53 +336,6 @@ class WebKernelAI_Security_SEO {
 	}
 
 	/**
-	 * Apply optional security headers + CSP policy.
-	 *
-	 * @return void
-	 */
-	public static function apply_security_headers() {
-		$config = get_option( WebKernelAI_Security_Options::HARDENING_CONFIG, WebKernelAI_Security_Auth::default_security_hardening_config() );
-		if ( ! is_array( $config ) || empty( $config['enabled'] ) ) {
-			return;
-		}
-
-		if ( ! headers_sent() ) {
-			if ( ! empty( $config['header_hsts'] ) && is_ssl() ) {
-				header( 'Strict-Transport-Security: max-age=31536000; includeSubDomains; preload', true );
-			}
-			if ( ! empty( $config['header_nosniff'] ) ) {
-				header( 'X-Content-Type-Options: nosniff', true );
-			}
-			if ( ! empty( $config['header_frame'] ) ) {
-				header( 'X-Frame-Options: SAMEORIGIN', true );
-			}
-			if ( ! empty( $config['header_referrer'] ) ) {
-				header( 'Referrer-Policy: strict-origin-when-cross-origin', true );
-			}
-			if ( ! empty( $config['header_permissions'] ) ) {
-				header( 'Permissions-Policy: camera=(), microphone=(), geolocation=()', true );
-			}
-
-			if ( ! empty( $config['csp_enabled'] ) && ! empty( $config['csp_policy'] ) ) {
-				$policy = trim( (string) $config['csp_policy'] );
-				if ( '' !== $policy ) {
-					if ( 'enforce' === ( $config['csp_mode'] ?? 'report-only' ) ) {
-						if ( function_exists( 'header_remove' ) ) {
-							header_remove( 'Content-Security-Policy-Report-Only' );
-						}
-						header( 'Content-Security-Policy: ' . $policy, true );
-					} else {
-						if ( function_exists( 'header_remove' ) ) {
-							header_remove( 'Content-Security-Policy' );
-						}
-						header( 'Content-Security-Policy-Report-Only: ' . $policy, true );
-					}
-				}
-			}
-		}
-	}
-
-	/**
 	 * Inject security headers via wp_headers filter for compatibility with hosts/caches.
 	 *
 	 * @param array  $headers Headers array.
@@ -416,15 +368,21 @@ class WebKernelAI_Security_SEO {
 			$headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()';
 		}
 
+		unset( $headers['Content-Security-Policy'] );
+		unset( $headers['Content-Security-Policy-Report-Only'] );
+
 		if ( ! empty( $config['csp_enabled'] ) && ! empty( $config['csp_policy'] ) ) {
 			$policy = trim( (string) $config['csp_policy'] );
+			$mode   = $config['csp_mode'] ?? 'report-only';
 			if ( '' !== $policy ) {
-				if ( 'enforce' === ( $config['csp_mode'] ?? 'report-only' ) ) {
-					unset( $headers['Content-Security-Policy-Report-Only'] );
+				if ( 'enforce' === $mode ) {
 					$headers['Content-Security-Policy'] = $policy;
 				} else {
-					unset( $headers['Content-Security-Policy'] );
 					$headers['Content-Security-Policy-Report-Only'] = $policy;
+				}
+				if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+					error_log( 'WebKernelAI CSP Mode: ' . $mode ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+					error_log( 'WebKernelAI CSP Applied: ' . $policy ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 				}
 			}
 		}

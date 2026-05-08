@@ -22,6 +22,8 @@ final class WebKernelAI_Security_Options {
 	public const HARDENING_CONFIG        = 'webkernelai_security_hardening_config';
 	public const TAXONOMY_CONTROLS_CONFIG = 'webkernelai_security_taxonomy_controls_config';
 	public const TEXT_CONTROLS_CONFIG    = 'webkernelai_security_text_controls_config';
+	public const ADVANCED_SECURITY_CONFIG = 'webkernelai_security_advanced_security_config';
+	public const ADVANCED_SECURITY_HISTORY = 'webkernelai_security_advanced_security_history';
 	public const MIGRATION_FLAG            = 'webkernelai_security_options_migrated';
 
 	/**
@@ -43,6 +45,8 @@ final class WebKernelAI_Security_Options {
 			'wk_security_hardening_config' => self::HARDENING_CONFIG,
 			'wk_taxonomy_controls_config'  => self::TAXONOMY_CONTROLS_CONFIG,
 			'wk_text_controls_config'      => self::TEXT_CONTROLS_CONFIG,
+			'wk_advanced_security_config'  => self::ADVANCED_SECURITY_CONFIG,
+			'wk_advanced_security_history' => self::ADVANCED_SECURITY_HISTORY,
 		];
 
 		$sentinel = '__webkernelai_security_option_absent__';

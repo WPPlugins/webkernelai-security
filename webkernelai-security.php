@@ -3,7 +3,7 @@
  * Plugin Name:       WebKernelAI Security
  * Plugin URI:        https://webkernelai.com/wordpress-security
  * Description:       Connects your WordPress site to WebKernelAI as a secure data collector and policy executor. Intelligence and analysis run in WebKernelAI cloud.
- * Version:           1.0.1
+ * Version:           1.0.2
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            WebKernelAI
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-define( 'WEBKERNELAI_SECURITY_VERSION', '1.0.1' );
+define( 'WEBKERNELAI_SECURITY_VERSION', '1.0.2' );
 define( 'WEBKERNELAI_SECURITY_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WEBKERNELAI_SECURITY_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
@@ -172,6 +172,9 @@ register_activation_hook(
 		}
 		if ( ! get_option( WebKernelAI_Security_Options::CONTROL_CONFIG ) ) {
 			update_option( WebKernelAI_Security_Options::CONTROL_CONFIG, WebKernelAI_Security_Auth::default_control_config() );
+		}
+		if ( ! get_option( WebKernelAI_Security_Options::ADVANCED_SECURITY_CONFIG ) ) {
+			update_option( WebKernelAI_Security_Options::ADVANCED_SECURITY_CONFIG, WebKernelAI_Security_Auth::default_advanced_security_config() );
 		}
 		WebKernelAI_Security_DB::create_tables();
 		update_option( WebKernelAI_Security_Options::DB_SCHEMA_VERSION, '2' );
