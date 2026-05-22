@@ -30,6 +30,54 @@ class WebKernelAI_Security_Auth {
 	];
 
 	/**
+	 * Hostnames allowed in Origin/Referer for API calls (dashboard + backend).
+	 * Production defaults; local dev hosts added when environment or wp-config opt-in says so.
+	 *
+	 * @return string[]
+	 */
+	private static function get_trusted_api_hosts() {
+		$hosts = self::TRUSTED_API_HOSTS;
+
+		$trust_local = false;
+		if ( defined( 'WEBKERNELAI_SECURITY_TRUST_LOCAL_DASHBOARD' ) && WEBKERNELAI_SECURITY_TRUST_LOCAL_DASHBOARD ) {
+			$trust_local = true;
+		} elseif ( function_exists( 'wp_get_environment_type' ) ) {
+			$env = wp_get_environment_type();
+			if ( in_array( $env, [ 'local', 'development' ], true ) ) {
+				$trust_local = true;
+			}
+		}
+
+		if ( $trust_local ) {
+			$hosts = array_merge(
+				$hosts,
+				[
+					'localhost',
+					'127.0.0.1',
+					'::1',
+					'[::1]',
+				]
+			);
+		}
+
+		/**
+		 * Extra trusted dashboard/API hostnames for Origin/Referer checks (lowercase).
+		 *
+		 * @param string[] $hosts Hostnames.
+		 */
+		$hosts = apply_filters( 'webkernelai_security_trusted_api_hosts', $hosts );
+
+		$hosts = array_map(
+			static function ( $h ) {
+				return strtolower( trim( (string) $h ) );
+			},
+			is_array( $hosts ) ? $hosts : []
+		);
+
+		return array_values( array_unique( array_filter( $hosts ) ) );
+	}
+
+	/**
 	 * Detect whether current request targets WebKernelAI REST namespace.
 	 *
 	 * Supports both:
@@ -39,7 +87,7 @@ class WebKernelAI_Security_Auth {
 	 * @return bool
 	 */
 	private static function is_plugin_rest_request() {
-		$request_uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		$request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
 		if ( '' === $request_uri ) {
 			return false;
 		}
@@ -69,7 +117,7 @@ class WebKernelAI_Security_Auth {
 	private static function get_provided_token_from_server() {
 		$header_key = 'HTTP_' . strtoupper( str_replace( '-', '_', self::TOKEN_HEADER ) );
 		if ( isset( $_SERVER[ $header_key ] ) ) {
-			return (string) wp_unslash( $_SERVER[ $header_key ] );
+			return sanitize_text_field( wp_unslash( $_SERVER[ $header_key ] ) );
 		}
 		return '';
 	}
@@ -107,7 +155,7 @@ class WebKernelAI_Security_Auth {
 			if ( empty( $_SERVER[ $key ] ) ) {
 				continue;
 			}
-			$value = (string) wp_unslash( $_SERVER[ $key ] );
+			$value = sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) );
 			if ( 'HTTP_X_FORWARDED_FOR' === $key ) {
 				$parts = explode( ',', $value );
 				$value = trim( (string) ( $parts[0] ?? '' ) );
@@ -157,7 +205,7 @@ class WebKernelAI_Security_Auth {
 		$host = wp_parse_url( $source, PHP_URL_HOST );
 		$host = is_string( $host ) ? strtolower( trim( $host ) ) : '';
 
-		if ( '' === $host || ! in_array( $host, self::TRUSTED_API_HOSTS, true ) ) {
+		if ( '' === $host || ! in_array( $host, self::get_trusted_api_hosts(), true ) ) {
 			return new WP_Error(
 				'webkernelai_security_untrusted_source',
 				__( 'API source is not trusted.', 'webkernelai-security' ),

@@ -34,6 +34,8 @@ class WebKernelAI_Security_SEO {
 		add_action( 'template_redirect', [ __CLASS__, 'handle_random_page_controls' ], 0 );
 		add_action( 'template_redirect', [ __CLASS__, 'maybe_render_llms_txt' ], 1 );
 		add_filter( 'wp_headers', [ __CLASS__, 'filter_wp_headers' ], 20, 2 );
+		add_action( 'admin_init', [ __CLASS__, 'send_security_headers' ] );
+		add_action( 'login_init', [ __CLASS__, 'send_security_headers' ] );
 		add_filter( 'robots_txt', [ __CLASS__, 'filter_robots_txt' ], 9999, 2 );
 
 		add_filter( 'pre_get_document_title', [ __CLASS__, 'filter_document_title' ], 9999 );
@@ -388,6 +390,53 @@ class WebKernelAI_Security_SEO {
 		}
 
 		return $headers;
+	}
+
+	/**
+	 * Send security headers directly for admin and login pages.
+	 *
+	 * @return void
+	 */
+	public static function send_security_headers() {
+		if ( headers_sent() ) {
+			return;
+		}
+
+		$config = get_option( WebKernelAI_Security_Options::HARDENING_CONFIG, WebKernelAI_Security_Auth::default_security_hardening_config() );
+		if ( ! is_array( $config ) || empty( $config['enabled'] ) ) {
+			return;
+		}
+
+		if ( ! empty( $config['header_hsts'] ) && is_ssl() ) {
+			header( 'Strict-Transport-Security: max-age=31536000; includeSubDomains; preload' );
+		}
+		if ( ! empty( $config['header_nosniff'] ) ) {
+			header( 'X-Content-Type-Options: nosniff' );
+		}
+		if ( ! empty( $config['header_frame'] ) ) {
+			header( 'X-Frame-Options: SAMEORIGIN' );
+		}
+		if ( ! empty( $config['header_referrer'] ) ) {
+			header( 'Referrer-Policy: strict-origin-when-cross-origin' );
+		}
+		if ( ! empty( $config['header_permissions'] ) ) {
+			header( 'Permissions-Policy: camera=(), microphone=(), geolocation=()' );
+		}
+
+		if ( ! empty( $config['csp_enabled'] ) && ! empty( $config['csp_policy'] ) ) {
+			$policy = trim( (string) $config['csp_policy'] );
+			$mode   = $config['csp_mode'] ?? 'report-only';
+			if ( '' !== $policy ) {
+				header_remove( 'Content-Security-Policy' );
+				header_remove( 'Content-Security-Policy-Report-Only' );
+
+				if ( 'enforce' === $mode ) {
+					header( 'Content-Security-Policy: ' . $policy );
+				} else {
+					header( 'Content-Security-Policy-Report-Only: ' . $policy );
+				}
+			}
+		}
 	}
 
 	/**

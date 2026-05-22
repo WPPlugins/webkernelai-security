@@ -35,6 +35,16 @@ class WebKernelAI_Security_API {
 
 		register_rest_route(
 			self::NAMESPACE,
+			'/security-overview',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'security_overview' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
 			'/capabilities',
 			[
 				'methods'             => 'GET',
@@ -228,6 +238,15 @@ class WebKernelAI_Security_API {
 	}
 
 	/**
+	 * GET core/plugin/theme update signals and quick hardening checks (no remote calls).
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function security_overview() {
+		return rest_ensure_response( WebKernelAI_Security_File_Scanner::get_security_overview() );
+	}
+
+	/**
 	 * GET plugin capabilities for backend compatibility checks.
 	 *
 	 * @return WP_REST_Response
@@ -241,6 +260,7 @@ class WebKernelAI_Security_API {
 				'capabilities'  => [
 					'ping',
 					'info',
+					'security-overview',
 					'files',
 					'meta-sync',
 					'control-config',
@@ -296,10 +316,13 @@ class WebKernelAI_Security_API {
 			return new WP_Error( 'webkernelai_security_invalid_payload', __( 'items must be an array.', 'webkernelai-security' ), [ 'status' => 400 ] );
 		}
 		if ( count( $items ) > self::MAX_META_SYNC_ITEMS ) {
-			/* translators: %d: Maximum number of items allowed in a single meta-sync payload. */
 			return new WP_Error(
 				'webkernelai_security_payload_too_large',
-				sprintf( __( 'Maximum %d items allowed.', 'webkernelai-security' ), self::MAX_META_SYNC_ITEMS ),
+				sprintf(
+					/* translators: %d: Maximum number of items allowed in a single meta-sync payload. */
+					__( 'Maximum %d items allowed.', 'webkernelai-security' ),
+					self::MAX_META_SYNC_ITEMS
+				),
 				[ 'status' => 413 ]
 			);
 		}
@@ -751,6 +774,7 @@ class WebKernelAI_Security_API {
 
 		// LiteSpeed Cache.
 		if ( function_exists( 'do_action' ) ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- third-party LiteSpeed Cache hook.
 			do_action( 'litespeed_purge_all' );
 			$cleared[] = 'litespeed-cache';
 		}
@@ -770,12 +794,14 @@ class WebKernelAI_Security_API {
 
 		// WP Fastest Cache.
 		if ( function_exists( 'do_action' ) ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- third-party WP Fastest Cache hook.
 			do_action( 'wpfc_clear_all_cache' );
 			$cleared[] = 'wp-fastest-cache';
 		}
 
 		// Breeze.
 		if ( function_exists( 'do_action' ) ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- third-party Breeze cache hook.
 			do_action( 'breeze_clear_all_cache' );
 			$cleared[] = 'breeze-cache';
 		}

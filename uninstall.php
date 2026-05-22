@@ -1,13 +1,15 @@
 <?php
 /**
  * Uninstall cleanup for WebKernelAI Security.
+ *
+ * @package WebKernelAI_Security
  */
 
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-$legacy_options = [
+$webkernelai_security_legacy_option_keys = [
 	'webkernelai_site_token',
 	'wk_override_enabled',
 	'wk_control_config',
@@ -20,7 +22,7 @@ $legacy_options = [
 	'wk_allowed_origin',
 ];
 
-$prefixed_options = [
+$webkernelai_security_prefixed_option_keys = [
 	'webkernelai_security_site_token',
 	'webkernelai_security_override_enabled',
 	'webkernelai_security_control_config',
@@ -34,11 +36,13 @@ $prefixed_options = [
 	'webkernelai_security_options_migrated',
 ];
 
-foreach ( array_merge( $legacy_options, $prefixed_options ) as $option_name ) {
-	delete_option( $option_name );
+foreach ( array_merge( $webkernelai_security_legacy_option_keys, $webkernelai_security_prefixed_option_keys ) as $webkernelai_security_option_key ) {
+	delete_option( $webkernelai_security_option_key );
 }
 
 global $wpdb;
-$table_name = $wpdb->prefix . 'webkernelai_meta';
+
+$webkernelai_security_meta_table = $wpdb->prefix . 'webkernelai_meta';
+
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange -- uninstall cleanup.
-$wpdb->query( "DROP TABLE IF EXISTS `{$table_name}`" );
+$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $webkernelai_security_meta_table ) );

@@ -1,93 +1,214 @@
 === WebKernelAI Security ===
 Contributors: aamirsahil
-Tags: security, file-integrity, seo, headers, csp
+Tags: security, wordpress security, technical seo, headers, csp, malware scanner, seo metadata, file integrity
 Requires at least: 6.2
-Tested up to: 6.9
+Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
+Plugin URI: https://webkernelai.com/plugins/security/
+Author: WebKernelAI
+Author URI: https://webkernelai.com
 
-Connects your WordPress site to WebKernelAI as a secure data collector and policy executor.
+Official WebKernelAI Security plugin for WordPress with advanced Technical SEO integration, security controls, integrity monitoring, CSP management, and centralized security policy management.
 
 == Description ==
-WebKernelAI Security connects your WordPress site to the WebKernelAI platform.
 
-The plugin can:
+[WebKernelAI](https://webkernelai.com) is a Technical SEO and Website Security platform. The WebKernelAI Security plugin securely connects WordPress websites with the WebKernelAI dashboard for SEO synchronization, security policy management, integrity monitoring, and advanced site controls.
 
-* expose secure token-authenticated REST endpoints for WebKernelAI dashboard actions
-* enforce signed requests with HMAC + timestamp + nonce replay protection
-* restrict API access to trusted WebKernelAI hosts
-* apply rate limiting for authentication attempts and security reporting endpoints
-* provide file hash inventory for integrity checks (hashes only, no file contents)
-* sync SEO metadata (title, description, canonical, OG fields)
-* apply security header and CSP configuration
-* support advanced CSP controls including manual policy editing for advanced users
-* apply robots.txt and llms.txt controls
-* apply random-page and taxonomy archive controls
-* enable granular per-endpoint feature controls for safer operations
-* support production lock profile and advanced security policy rollback history
+Official Website:
+https://webkernelai.com
 
-All analysis and recommendations run in WebKernelAI cloud.
+Security Plugin:
+https://webkernelai.com/plugins/security/
+
+Documentation:
+https://webkernelai.com/docs/security/
+
+WebKernelAI helps developers, agencies, businesses, and production websites improve:
+
+* Technical SEO
+* Website Security
+* Crawl Intelligence
+* JavaScript Vulnerability Detection
+* Website Malware Detection
+* Security Header Analysis
+* SEO Metadata Management
+* Content Security Policy (CSP) Management
+
+== Core Features ==
+
+* secure token-authenticated REST API endpoints
+* signed request validation using HMAC
+* nonce replay protection
+* timestamp freshness validation
+* trusted-origin request validation
+* endpoint-level capability restrictions
+* authentication and endpoint rate limiting
+* file integrity inventory generation using SHA-256 hashing
+* centralized SEO metadata synchronization
+* canonical URL synchronization
+* OpenGraph metadata synchronization
+* robots.txt management
+* llms.txt controls
+* advanced Content Security Policy (CSP) management
+* security header management
+* production lock profile support
+* security policy rollback history
+* read-only security overview endpoint
+* integration with WebKernelAI Technical SEO Audit and security analysis tools
+
+== Official WebKernelAI Platform ==
+
+WebKernelAI provides integrated Technical SEO and Website Security tools for WordPress websites and modern web applications.
+
+Platform capabilities include:
+
+* Technical SEO Audit
+* Crawl Intelligence
+* JavaScript Vulnerability Scanner
+* Website Malware Scanner
+* Security Header Analysis
+* SEO Metadata Synchronization
+* Content Security Policy Management
+* Website Security Monitoring
+
+Official platform:
+https://webkernelai.com
+
+== Security Architecture ==
+
+WebKernelAI Security includes multiple protection layers:
+
+* HMAC request signing
+* nonce replay protection
+* timestamp freshness validation
+* trusted-origin enforcement
+* endpoint-level permission controls
+* rate limiting protections
+* production lock profile
+* rollback-safe policy management
+
+The plugin is designed for secure production environments and centralized security operations.
+
+== File Integrity Monitoring ==
+
+The plugin supports secure integrity inventory generation for supported scan modes.
+
+Supported integrity metadata includes:
+
+* file path
+* SHA-256 hash
+* file size
+* modification timestamp
+
+Raw file contents are not transmitted during standard integrity operations.
+
+== SEO & Technical Controls ==
+
+The plugin supports centralized Technical SEO management from the WebKernelAI dashboard.
+
+Supported controls include:
+
+* meta title synchronization
+* meta description synchronization
+* canonical URL synchronization
+* OpenGraph metadata synchronization
+* robots directives
+* robots.txt management
+* llms.txt management
+* archive indexing controls
 
 == Installation ==
-1. Upload the plugin folder to `/wp-content/plugins/` or install via the WordPress plugin screen.
-2. Activate the plugin.
-3. Go to **Settings -> WebKernelAI Security**.
-4. Generate a site token and copy Site URL, API endpoint, and token into your WebKernelAI dashboard.
+
+1. Upload the plugin folder to `/wp-content/plugins/`
+2. Activate the plugin through WordPress admin
+3. Open **Settings → WebKernelAI Security**
+4. Generate a secure site token
+5. Connect your website with the WebKernelAI dashboard
 
 == Frequently Asked Questions ==
-= Does this plugin send file contents to WebKernelAI? =
-No. The plugin sends file metadata and hashes (for supported scan modes), not raw file contents.
 
-= Can I disable headers or CSP? =
-Yes. Header and CSP controls are configured from the WebKernelAI dashboard.
+= Does the plugin send file contents to WebKernelAI? =
 
-= Can I customize CSP manually? =
-Yes. Advanced users can manually edit CSP policy directives from the dashboard integration and choose enforcement mode.
+No. The plugin sends integrity metadata and hashes only for supported scan modes.
 
-= Does the plugin protect against replayed API requests? =
-Yes. Signed requests include freshness validation and nonce replay defense when advanced security mode is enabled.
+= Can I disable CSP or security headers? =
+
+Yes. Security headers and CSP policies can be managed through the WebKernelAI dashboard.
+
+= Can I manually customize CSP rules? =
+
+Yes. Advanced CSP editing and enforcement controls are supported.
+
+= Does the plugin support replay attack protection? =
+
+Yes. Signed requests include nonce replay protection and timestamp freshness validation.
 
 = Can I roll back security policy changes? =
-Yes. Advanced security policy versioning keeps history and supports rollback to a previous known-good configuration.
 
-== External services ==
+Yes. Security policy versioning supports rollback to previous configurations.
+
+= Does the plugin support Technical SEO workflows? =
+
+Yes. The plugin integrates directly with WebKernelAI Technical SEO Audit and metadata synchronization systems.
+
+== External Services ==
+
 This plugin connects to WebKernelAI cloud services.
 
-It sends data to:
+Official platform:
+https://webkernelai.com
 
-* `https://webkernelai.com`
+Data may be transmitted to:
+
+* https://webkernelai.com
 * your configured WebKernelAI dashboard/backend endpoint
 
-What data is sent:
+Data transmitted may include:
 
-* site connection data (site URL, API endpoint, token-authenticated requests)
-* file integrity data (path, SHA-256 hash, file size, modification time)
-* SEO sync payloads (IDs and configured metadata fields)
-* security/text control payloads (selected options and policy text)
+* authenticated API requests
+* integrity inventory metadata
+* SEO synchronization payloads
+* security policy payloads
+* selected configuration settings
 
-When data is sent:
+Data is transmitted:
 
-* when an administrator connects the site from WebKernelAI dashboard
-* when dashboard actions request scans, sync, or configuration apply operations
+* when connecting a website to WebKernelAI
+* when administrators trigger dashboard operations
+* during scan, synchronization, or policy deployment operations
 
-Service links:
+Terms of Service:
+https://webkernelai.com/terms
 
-* Terms of Service: https://webkernelai.com/terms
-* Privacy Policy: https://webkernelai.com/privacy
+Privacy Policy:
+https://webkernelai.com/privacy
 
 == Changelog ==
+
+= 1.0.3 =
+
+* Added REST route `GET /webkernelai/v1/security-overview`
+* Added improved active theme update detection compatibility
+
 = 1.0.2 =
-* Added advanced security mode with signed request validation (HMAC, nonce replay protection, and timestamp freshness checks).
-* Added trusted-origin host validation for plugin API access.
-* Added rate limiting controls for authentication and selected security endpoints.
-* Added production lock profile support and advanced security policy versioning with rollback history.
-* Added advanced CSP management support including optional manual policy editing.
-* Improved dashboard-facing error messaging and security configuration controls.
+
+* Added advanced security mode with HMAC request validation
+* Added nonce replay protection
+* Added trusted-origin validation
+* Added endpoint rate limiting
+* Added production lock profile support
+* Added policy rollback history
+* Added advanced CSP management support
 
 = 1.0.1 =
-* WordPress.org compliance: unique `webkernelai_security_*` option keys, `WebKernelAI_Security_*` class names, `X-WebKernelAI-Security-Token` auth header, automated migration from legacy option names.
+
+* Added WordPress.org compliance improvements
+* Added unique option keys
+* Added legacy option migration support
 
 = 1.0.0 =
-* Initial release.
+
+* Initial public release
