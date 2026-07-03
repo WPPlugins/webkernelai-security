@@ -32,11 +32,24 @@ class WebKernelAI_Security_SEO {
 	public static function init() {
 		add_action( 'wp_head', [ __CLASS__, 'render_meta' ], 0 );
 		add_action( 'template_redirect', [ __CLASS__, 'handle_random_page_controls' ], 0 );
-		add_action( 'template_redirect', [ __CLASS__, 'maybe_render_llms_txt' ], 1 );
+		add_action( 'init', [ __CLASS__, 'maybe_render_llms_txt' ], 1 );
+		add_action( 'init', [ __CLASS__, 'maybe_render_sitemap_xml' ], 1 );
+		add_action( 'init', [ __CLASS__, 'send_security_headers' ], 1 );
 		add_filter( 'wp_headers', [ __CLASS__, 'filter_wp_headers' ], 20, 2 );
+		add_action( 'send_headers', [ __CLASS__, 'send_security_headers' ] );
+		add_action( 'template_redirect', [ __CLASS__, 'send_security_headers' ], 1 );
 		add_action( 'admin_init', [ __CLASS__, 'send_security_headers' ] );
 		add_action( 'login_init', [ __CLASS__, 'send_security_headers' ] );
 		add_filter( 'robots_txt', [ __CLASS__, 'filter_robots_txt' ], 9999, 2 );
+
+		// Disable core and common plugin sitemaps if custom sitemap is active
+		$config = get_option( WebKernelAI_Security_Options::TEXT_CONTROLS_CONFIG, [] );
+		if ( is_array( $config ) && ! empty( $config['sitemap_enabled'] ) ) {
+			add_filter( 'wp_sitemaps_enabled', '__return_false' );
+			add_filter( 'wpseo_enable_xml_sitemap', '__return_false' );
+			add_filter( 'rank_math/sitemap/enable', '__return_false' );
+			add_filter( 'aioseo_disable_sitemap', '__return_true' );
+		}
 
 		add_filter( 'pre_get_document_title', [ __CLASS__, 'filter_document_title' ], 9999 );
 
@@ -354,7 +367,8 @@ class WebKernelAI_Security_SEO {
 			$headers = [];
 		}
 
-		if ( ! empty( $config['header_hsts'] ) && is_ssl() ) {
+		$is_ssl = is_ssl() || ( isset( $_SERVER['HTTP_X_FORWARDED_PROTO'] ) && 'https' === $_SERVER['HTTP_X_FORWARDED_PROTO'] );
+		if ( ! empty( $config['header_hsts'] ) && $is_ssl ) {
 			$headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains; preload';
 		}
 		if ( ! empty( $config['header_nosniff'] ) ) {
@@ -407,7 +421,8 @@ class WebKernelAI_Security_SEO {
 			return;
 		}
 
-		if ( ! empty( $config['header_hsts'] ) && is_ssl() ) {
+		$is_ssl = is_ssl() || ( isset( $_SERVER['HTTP_X_FORWARDED_PROTO'] ) && 'https' === $_SERVER['HTTP_X_FORWARDED_PROTO'] );
+		if ( ! empty( $config['header_hsts'] ) && $is_ssl ) {
 			header( 'Strict-Transport-Security: max-age=31536000; includeSubDomains; preload' );
 		}
 		if ( ! empty( $config['header_nosniff'] ) ) {
@@ -448,14 +463,25 @@ class WebKernelAI_Security_SEO {
 	 */
 	public static function filter_robots_txt( $output, $public ) {
 		$config = get_option( WebKernelAI_Security_Options::TEXT_CONTROLS_CONFIG, WebKernelAI_Security_Auth::default_text_controls_config() );
-		if ( ! is_array( $config ) || empty( $config['robots_enabled'] ) ) {
+		if ( ! is_array( $config ) || ( empty( $config['robots_enabled'] ) && empty( $config['sitemap_enabled'] ) ) ) {
 			return $output;
 		}
-		$content = trim( (string) ( $config['robots_content'] ?? '' ) );
-		if ( '' === $content ) {
-			return $output;
+
+		$content = '';
+		if ( ! empty( $config['robots_enabled'] ) ) {
+			$content = trim( (string) ( $config['robots_content'] ?? '' ) );
+		} else {
+			$content = $output;
 		}
-		return $content . "\n";
+
+		if ( ! empty( $config['sitemap_enabled'] ) ) {
+			$content = rtrim( $content ) . "\n\nSitemap: " . home_url( '/sitemap.xml' );
+			$content .= "\nSitemap: " . home_url( '/sitemap-images.xml' );
+			$content .= "\nSitemap: " . home_url( '/sitemap-video.xml' );
+			$content .= "\nSitemap: " . home_url( '/sitemap-news.xml' );
+		}
+
+		return trim( $content ) . "\n";
 	}
 
 	/**
@@ -486,6 +512,170 @@ class WebKernelAI_Security_SEO {
 		nocache_headers();
 		header( 'Content-Type: text/plain; charset=' . get_bloginfo( 'charset' ) );
 		echo $content; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		exit;
+	}
+
+	/**
+	 * Force and render the WebKernelAI dynamic XML sitemap.
+	 *
+	 * @return void
+	 */
+	public static function maybe_render_sitemap_xml() {
+		$request_uri = isset( $_SERVER['REQUEST_URI'] )
+			? sanitize_text_field( wp_unslash( (string) $_SERVER['REQUEST_URI'] ) )
+			: '';
+		$path     = trim( wp_parse_url( $request_uri, PHP_URL_PATH ), '/' );
+		$filename = strtolower( basename( $path ) );
+		$allowed  = [
+			'sitemap.xml',
+			'wp-sitemap.xml',
+			'sitemap-images.xml',
+			'sitemap-video.xml',
+			'sitemap-news.xml',
+		];
+
+		if ( ! in_array( $filename, $allowed, true ) ) {
+			return;
+		}
+
+		$config = get_option( WebKernelAI_Security_Options::TEXT_CONTROLS_CONFIG, [] );
+		if ( ! is_array( $config ) || empty( $config['sitemap_enabled'] ) ) {
+			return;
+		}
+
+		$items = WebKernelAI_Security_DB::get_sitemap_items();
+
+		// Handle sitemap-images.xml
+		if ( 'sitemap-images.xml' === $filename ) {
+			nocache_headers();
+			header( 'Content-Type: application/xml; charset=UTF-8' );
+			echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+			echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">' . "\n";
+			foreach ( $items as $item ) {
+				if ( 'post' !== $item['object_type'] ) {
+					continue;
+				}
+				$url = get_permalink( $item['object_id'] );
+				if ( ! $url || is_wp_error( $url ) ) {
+					continue;
+				}
+				$thumb_id = get_post_thumbnail_id( $item['object_id'] );
+				if ( $thumb_id ) {
+					$img_url = wp_get_attachment_url( $thumb_id );
+					if ( $img_url ) {
+						echo "  <url>\n";
+						echo '    <loc>' . esc_url( $url ) . "</loc>\n";
+						echo "    <image:image>\n";
+						echo '      <image:loc>' . esc_url( $img_url ) . "</image:loc>\n";
+						echo "    </image:image>\n";
+						echo "  </url>\n";
+					}
+				}
+			}
+			echo '</urlset>' . "\n";
+			exit;
+		}
+
+		// Handle sitemap-video.xml
+		if ( 'sitemap-video.xml' === $filename ) {
+			nocache_headers();
+			header( 'Content-Type: application/xml; charset=UTF-8' );
+			echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+			echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">' . "\n";
+			foreach ( $items as $item ) {
+				if ( 'post' !== $item['object_type'] ) {
+					continue;
+				}
+				$url = get_permalink( $item['object_id'] );
+				if ( ! $url || is_wp_error( $url ) ) {
+					continue;
+				}
+				$videos = get_attached_media( 'video', $item['object_id'] );
+				if ( ! empty( $videos ) ) {
+					foreach ( $videos as $video ) {
+						$video_url = wp_get_attachment_url( $video->ID );
+						if ( $video_url ) {
+							echo "  <url>\n";
+							echo '    <loc>' . esc_url( $url ) . "</loc>\n";
+							echo "    <video:video>\n";
+							echo '      <video:thumbnail_loc>' . esc_url( home_url( '/wp-includes/images/media/video.png' ) ) . "</video:thumbnail_loc>\n";
+							echo '      <video:title>' . esc_html( $video->post_title ) . "</video:title>\n";
+							echo '      <video:description>' . esc_html( $video->post_content ? $video->post_content : $video->post_title ) . "</video:description>\n";
+							echo '      <video:content_loc>' . esc_url( $video_url ) . "</video:content_loc>\n";
+							echo "    </video:video>\n";
+							echo "  </url>\n";
+						}
+					}
+				}
+			}
+			echo '</urlset>' . "\n";
+			exit;
+		}
+
+		// Handle sitemap-news.xml
+		if ( 'sitemap-news.xml' === $filename ) {
+			nocache_headers();
+			header( 'Content-Type: application/xml; charset=UTF-8' );
+			echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+			echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">' . "\n";
+			$threshold = time() - ( 2 * DAY_IN_SECONDS ); // last 48 hours
+			foreach ( $items as $item ) {
+				if ( 'post' !== $item['object_type'] ) {
+					continue;
+				}
+				$post = get_post( $item['object_id'] );
+				if ( ! $post || strtotime( $post->post_date_gmt ) < $threshold ) {
+					continue;
+				}
+				$url = get_permalink( $post->ID );
+				if ( ! $url || is_wp_error( $url ) ) {
+					continue;
+				}
+				echo "  <url>\n";
+				echo '    <loc>' . esc_url( $url ) . "</loc>\n";
+				echo "    <news:news>\n";
+				echo "      <news:publication>\n";
+				echo '        <news:name>' . esc_html( get_bloginfo( 'name' ) ) . "</news:name>\n";
+				echo '        <news:language>' . esc_html( substr( get_locale(), 0, 2 ) ) . "</news:language>\n";
+				echo "      </news:publication>\n";
+				echo '      <news:publication_date>' . esc_html( gmdate( 'c', strtotime( $post->post_date_gmt ) ) ) . "</news:publication_date>\n";
+				echo '      <news:title>' . esc_html( $post->post_title ) . "</news:title>\n";
+				echo "    </news:news>\n";
+				echo "  </url>\n";
+			}
+			echo '</urlset>' . "\n";
+			exit;
+		}
+
+		// Default fallback for sitemap.xml & wp-sitemap.xml
+		nocache_headers();
+		header( 'Content-Type: application/xml; charset=UTF-8' );
+		echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+		echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+
+		foreach ( $items as $item ) {
+			$url = '';
+			if ( 'homepage' === $item['object_type'] ) {
+				$url = home_url( '/' );
+			} elseif ( 'post' === $item['object_type'] ) {
+				$url = get_permalink( $item['object_id'] );
+			} elseif ( 'term' === $item['object_type'] ) {
+				$url = get_term_link( (int) $item['object_id'] );
+			}
+
+			if ( ! $url || is_wp_error( $url ) ) {
+				continue;
+			}
+
+			$date = ! empty( $item['updated_at'] ) ? gmdate( 'c', strtotime( $item['updated_at'] ) ) : gmdate( 'c' );
+
+			echo "  <url>\n";
+			echo '    <loc>' . esc_url( $url ) . "</loc>\n";
+			echo '    <lastmod>' . esc_html( $date ) . "</lastmod>\n";
+			echo "  </url>\n";
+		}
+
+		echo '</urlset>' . "\n";
 		exit;
 	}
 }

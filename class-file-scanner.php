@@ -2,11 +2,6 @@
 /**
  * File scanner — hashes PHP files and streams results.
  *
- * IMPORTANT: This class only computes hashes of files.
- * File CONTENTS are never transmitted. Only the path and hash are sent.
- * The WebKernelAI backend compares these hashes against WordPress.org
- * clean file checksums to detect modifications.
- *
  * @package WebKernelAI_Security
  */
 
@@ -17,19 +12,21 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WebKernelAI_Security_File_Scanner {
 
 	/**
-	 * Scan a directory and return file hashes.
+	 * Scan a directory and return file hashes and structural indicators.
 	 *
-	 * @param string $directory  Absolute path to scan.
-	 * @param int    $limit      Max files to scan per request (pagination).
-	 * @param int    $offset     File offset for pagination.
+	 * @param string $directory       Absolute path to scan.
+	 * @param int    $limit           Max files to scan per request (pagination).
+	 * @param int    $offset          File offset for pagination.
+	 * @param string $scan_id         Optional scan session ID.
+	 * @param string $mode            'full' or 'incremental'.
+	 * @param array  $known_checksums Map of path -> expected hash.
 	 * @return array
 	 */
-	public static function scan_directory( $directory, $limit = 500, $offset = 0 ) {
+	public static function scan_directory( $directory, $limit = 500, $offset = 0, $scan_id = '', $mode = 'full', $known_checksums = [] ) {
+		$real_dir  = wp_normalize_path( realpath( $directory ) );
+		$real_base = wp_normalize_path( realpath( ABSPATH ) );
 
-		$real_dir  = realpath( $directory );
-		$real_base = realpath( ABSPATH );
-
-		if ( false === $real_dir || 0 !== strpos( $real_dir, $real_base ) ) {
+		if ( ! $real_dir || 0 !== strpos( $real_dir, $real_base ) ) {
 			return [
 				'error'    => 'Directory is outside WordPress root.',
 				'files'    => [],
@@ -38,38 +35,107 @@ class WebKernelAI_Security_File_Scanner {
 			];
 		}
 
+		if ( empty( $scan_id ) ) {
+			$scan_id = WebKernelAI_Security_Scan_Cache::start_session();
+		}
+
 		$all_files = self::collect_files( $real_dir );
 		$total     = count( $all_files );
 		$page      = array_slice( $all_files, $offset, $limit );
 
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		$active_plugins = get_option( 'active_plugins', [] );
+		$active_theme   = wp_get_theme()->get_stylesheet();
+
 		$results = [];
 		foreach ( $page as $filepath ) {
-			$rel_path  = str_replace( $real_base . DIRECTORY_SEPARATOR, '', $filepath );
+			$rel_path = str_replace( $real_base . DIRECTORY_SEPARATOR, '', $filepath );
+			$mtime    = filemtime( $filepath );
+			$size     = filesize( $filepath );
+
+			// Check Cache if incremental scan mode
+			if ( 'incremental' === $mode ) {
+				$cached = WebKernelAI_Security_Scan_Cache::get_file_cache( $filepath );
+				if ( $cached && $cached['mtime'] === $mtime && $cached['size'] === $size ) {
+					// File unchanged, return lightweight metadata
+					$results[] = [
+						'path'           => $rel_path,
+						'hash'           => $cached['hash'],
+						'size'           => $size,
+						'mtime'          => $mtime,
+						'ext'            => pathinfo( $filepath, PATHINFO_EXTENSION ),
+						'classification' => 'cached',
+						'integrity'      => 'verified_safe',
+						'heuristics'     => [],
+					];
+					continue;
+				}
+			}
+
+			$hash = hash_file( 'sha256', $filepath );
+
+			// Stage 1: File Classification
+			$classification_res = WebKernelAI_Security_File_Classifier::classify( $rel_path, $filepath, $active_plugins, $active_theme );
+			$classification     = $classification_res['category'];
+			$classification_meta= $classification_res['meta'];
+
+			// Stage 3: File Integrity Verification
+			$integrity = WebKernelAI_Security_File_Integrity::verify( $rel_path, $filepath, $classification, $known_checksums );
+
+			// Stage 4: Heuristic Detection Engine (skip if verified safe)
+			$heuristics = [];
+			if ( 'verified_safe' !== $integrity ) {
+				$heuristics = WebKernelAI_Security_Heuristic_Collector::analyze( $filepath );
+			}
+
+			// Update Scan Cache
+			WebKernelAI_Security_Scan_Cache::update_file_cache( $filepath, $hash, $size, $mtime );
+
 			$results[] = [
-				'path'  => $rel_path,
-				'hash'  => hash_file( 'sha256', $filepath ),
-				'size'  => filesize( $filepath ),
-				'mtime' => filemtime( $filepath ),
-				'ext'   => pathinfo( $filepath, PATHINFO_EXTENSION ),
+				'path'                => $rel_path,
+				'hash'                => $hash,
+				'size'                => $size,
+				'mtime'               => $mtime,
+				'ext'                 => pathinfo( $filepath, PATHINFO_EXTENSION ),
+				'classification'      => $classification,
+				'classification_meta' => $classification_meta,
+				'integrity'           => $integrity,
+				'heuristics'          => $heuristics,
 			];
 		}
 
+		$filtered_results = [];
+		$clean_count      = 0;
+		foreach ( $results as $file ) {
+			if ( 'verified_safe' === $file['integrity'] && empty( $file['heuristics'] ) ) {
+				$clean_count++;
+			} else {
+				$filtered_results[] = $file;
+			}
+		}
+
+		$has_more = ( $offset + $limit ) < $total;
+		if ( ! $has_more ) {
+			WebKernelAI_Security_Scan_Cache::end_session( $scan_id );
+		}
+
 		return [
-			'directory'  => str_replace( $real_base, '', $real_dir ),
-			'files'      => $results,
-			'total'      => $total,
-			'offset'     => $offset,
-			'limit'      => $limit,
-			'has_more'   => ( $offset + $limit ) < $total,
-			'wp_version' => get_bloginfo( 'version' ),
+			'scan_id'     => $scan_id,
+			'directory'   => str_replace( $real_base, '', $real_dir ),
+			'files'       => $filtered_results,
+			'clean_count' => $clean_count,
+			'total'       => $total,
+			'offset'      => $offset,
+			'limit'       => $limit,
+			'has_more'    => $has_more,
+			'wp_version'  => get_bloginfo( 'version' ),
 		];
 	}
 
 	/**
 	 * Security overview: core / plugin / theme update signals + quick hardening checks.
-	 * Uses WordPress update transients (same signals as Dashboard → Updates). Does not phone home.
-	 *
-	 * @return array
 	 */
 	public static function get_security_overview() {
 		if ( ! function_exists( 'get_plugin_data' ) ) {
@@ -177,8 +243,43 @@ class WebKernelAI_Security_File_Scanner {
 			];
 		}
 
+		// Calculate weighted security score (0-100)
+		$score = 100;
+		$hardening = get_option( WebKernelAI_Security_Options::HARDENING_CONFIG, [] );
+		
+		if ( empty( $hardening['enabled'] ) ) {
+			$score -= 20;
+		} else {
+			if ( empty( $hardening['custom_login_enabled'] ) ) {
+				$score -= 15;
+			}
+			if ( empty( $hardening['xmlrpc_disabled'] ) ) {
+				$score -= 10;
+			}
+			if ( empty( $hardening['header_hsts'] ) ) {
+				$score -= 10;
+			}
+			if ( empty( $hardening['header_nosniff'] ) ) {
+				$score -= 5;
+			}
+			if ( empty( $hardening['header_frame'] ) ) {
+				$score -= 5;
+			}
+			if ( empty( $hardening['csp_enabled'] ) ) {
+				$score -= 15;
+			}
+		}
+
+		$waf_rules = get_option( 'webkernelai_security_waf_rules', [] );
+		if ( empty( $waf_rules ) ) {
+			$score -= 20;
+		}
+
+		$score = max( 0, min( 100, $score ) );
+
 		return [
 			'schemaVersion' => 1,
+			'security_score' => $score,
 			'core'          => [
 				'version'          => $core_version,
 				'update_available' => $core_update,
@@ -239,10 +340,7 @@ class WebKernelAI_Security_File_Scanner {
 	}
 
 	/**
-	 * Recursively collect PHP files, skipping common false-positive dirs.
-	 *
-	 * @param string $dir Directory path.
-	 * @return array
+	 * Recursively collect PHP/JS files.
 	 */
 	private static function collect_files( $dir ) {
 		$skip_dirs = [
@@ -260,8 +358,9 @@ class WebKernelAI_Security_File_Scanner {
 				new RecursiveDirectoryIterator( $dir, RecursiveDirectoryIterator::SKIP_DOTS ),
 				function ( $item ) use ( $skip_dirs ) {
 					if ( $item->isDir() ) {
+						$normalized_path = wp_normalize_path( $item->getPathname() );
 						foreach ( $skip_dirs as $skip ) {
-							if ( false !== strpos( $item->getPathname(), $skip ) ) {
+							if ( false !== strpos( $normalized_path, $skip ) ) {
 								return false;
 							}
 						}
@@ -283,5 +382,42 @@ class WebKernelAI_Security_File_Scanner {
 
 		sort( $files );
 		return $files;
+	}
+
+	/**
+	 * Backward compatibility layer to keep the old infections scan signature working.
+	 *
+	 * @param string $directory Path to scan.
+	 * @return array
+	 */
+	public static function scan_for_infections( $directory ) {
+		// Run a quick full scan using the new engine, then format findings for legacy consumption
+		$scan_res = self::scan_directory( $directory, 1000, 0 );
+		$infections = [];
+
+		if ( ! empty( $scan_res['files'] ) ) {
+			foreach ( $scan_res['files'] as $file ) {
+				if ( ! empty( $file['heuristics'] ) ) {
+					foreach ( $file['heuristics'] as $h ) {
+						// Filter to make sure we don't spam warnings unless there's dynamic execution or encoded payload or high risk indicators.
+						if ( in_array( $h['id'], [ 'command_exec', 'encoded_payloads', 'suspicious_urls' ], true ) ) {
+							$infections[] = [
+								'file'      => $file['path'],
+								'signature' => $h['id'],
+								'severity'  => 'critical',
+								'detail'    => sprintf( 'Suspicious heuristic match: %s', $h['id'] ),
+								'mtime'     => $file['mtime'],
+							];
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		return [
+			'infections' => $infections,
+			'scanned'    => $scan_res['total'] ?? 0,
+		];
 	}
 }

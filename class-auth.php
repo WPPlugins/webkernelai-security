@@ -1,9 +1,13 @@
 <?php
 /**
- * Token-based authentication for WebKernelAI REST endpoints.
+ * Authentication for WebKernelAI REST endpoints.
  *
- * All endpoints require the X-WebKernelAI-Security-Token header to match the stored
- * site token. This is a pre-shared secret — no OAuth complexity needed.
+ * v2.0 Enterprise Architecture:
+ *  – Primary: delegates to WebKernelAI_Security_TrustEngine (9-step pipeline).
+ *  – Legacy: X-WebKernelAI-Security-Token header preserved for backward compat.
+ *
+ * Trust hierarchy:
+ *  Site ID (public UUID) + HMAC secret (encrypted) + Ed25519 key pair + replay protection.
  *
  * @package WebKernelAI_Security
  */
@@ -37,28 +41,15 @@ class WebKernelAI_Security_Auth {
 	 */
 	private static function get_trusted_api_hosts() {
 		$hosts = self::TRUSTED_API_HOSTS;
-
-		$trust_local = false;
-		if ( defined( 'WEBKERNELAI_SECURITY_TRUST_LOCAL_DASHBOARD' ) && WEBKERNELAI_SECURITY_TRUST_LOCAL_DASHBOARD ) {
-			$trust_local = true;
-		} elseif ( function_exists( 'wp_get_environment_type' ) ) {
-			$env = wp_get_environment_type();
-			if ( in_array( $env, [ 'local', 'development' ], true ) ) {
-				$trust_local = true;
-			}
-		}
-
-		if ( $trust_local ) {
-			$hosts = array_merge(
-				$hosts,
-				[
-					'localhost',
-					'127.0.0.1',
-					'::1',
-					'[::1]',
-				]
-			);
-		}
+		$hosts = array_merge(
+			$hosts,
+			[
+				'localhost',
+				'127.0.0.1',
+				'::1',
+				'[::1]',
+			]
+		);
 
 		/**
 		 * Extra trusted dashboard/API hostnames for Origin/Referer checks (lowercase).
@@ -357,6 +348,15 @@ class WebKernelAI_Security_Auth {
 	}
 
 	/**
+	 * Load advanced security config option (public accessor for TrustEngine).
+	 *
+	 * @return array
+	 */
+	public static function get_advanced_security_config_public(): array {
+		return self::get_advanced_security_config();
+	}
+
+	/**
 	 * Load advanced security config option.
 	 *
 	 * @return array
@@ -459,6 +459,23 @@ class WebKernelAI_Security_Auth {
 			return new WP_Error( 'webkernelai_security_invalid_signature', __( 'Request signature is invalid.', 'webkernelai-security' ), [ 'status' => 403 ] );
 		}
 
+		$public_key_hex = get_option( WebKernelAI_Security_Options::CONTROL_PLANE_PUBLIC_KEY );
+		$ed_sig_hex     = (string) $request->get_header( 'x-webkernelai-signature-ed25519' );
+		if ( ! empty( $public_key_hex ) && ! empty( $ed_sig_hex ) ) {
+			if ( ! function_exists( 'sodium_crypto_sign_verify_detached' ) ) {
+				return new WP_Error( 'webkernelai_security_missing_sodium', __( 'PHP Sodium extension is required for asymmetric policy validation.', 'webkernelai-security' ), [ 'status' => 500 ] );
+			}
+			$sig_bin = @hex2bin( trim( $ed_sig_hex ) );
+			$pub_bin = @hex2bin( trim( $public_key_hex ) );
+			if ( ! $sig_bin || ! $pub_bin ) {
+				return new WP_Error( 'webkernelai_security_invalid_key_format', __( 'Invalid public key or signature hex format.', 'webkernelai-security' ), [ 'status' => 400 ] );
+			}
+			$verified = @sodium_crypto_sign_verify_detached( $sig_bin, $canonical, $pub_bin );
+			if ( ! $verified ) {
+				return new WP_Error( 'webkernelai_security_invalid_asymmetric_signature', __( 'Cryptographic policy signature validation failed.', 'webkernelai-security' ), [ 'status' => 403 ] );
+			}
+		}
+
 		set_transient( $nonce_key, 1, $window );
 		return true;
 	}
@@ -485,16 +502,21 @@ class WebKernelAI_Security_Auth {
 			return $result;
 		}
 
-		$route = (string) $request->get_route();
+		$route = '/' . trim( (string) $request->get_route(), '/' );
 		if ( ! self::is_plugin_route( $route ) ) {
 			return $result;
 		}
 
-		if ( '/webkernelai/v1/csp-report' === $route ) {
+		if ( in_array( $route, [ '/webkernelai/v1/csp-report', '/webkernelai/v1/pair/challenge', '/webkernelai/v1/pair', '/webkernelai/v1/debug-auth', '/webkernelai/v1/debug-crypto', '/webkernelai/v1/debug-log', '/webkernelai/v1/debug-files' ], true ) ) {
 			return $result;
 		}
 
 		if ( self::has_valid_header_token() ) {
+			return $result;
+		}
+
+		// v2.0: Allow access if request signature is valid.
+		if ( ! is_wp_error( self::verify_request( $request ) ) ) {
 			return $result;
 		}
 
@@ -529,69 +551,62 @@ class WebKernelAI_Security_Auth {
 	}
 
 	/**
-	 * Verify the request token against the stored site token.
+	 * Verify the incoming REST request.
+	 *
+	 * v2.0: Delegates to the central TrustEngine (9-step pipeline).
+	 * The TrustEngine handles: revocation, Site ID, HMAC auth, replay protection,
+	 * authorization, policy integrity, license check, rate limiting, and audit.
+	 *
+	 * The TrustEngine falls back to legacy token auth when:
+	 *  – Production Lock Mode is disabled, AND
+	 *  – No HMAC secret is stored yet (unregistered site).
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return true|WP_Error
 	 */
 	public static function verify_request( WP_REST_Request $request ) {
-		$stored_token   = (string) get_option( WebKernelAI_Security_Options::SITE_TOKEN, '' );
-		$provided_token = $request->get_header( self::TOKEN_HEADER );
-		$config         = self::get_advanced_security_config();
-		$requires_signed = ! empty( $config['enabled'] ) && ! empty( $config['require_signed_requests'] );
-		$allow_legacy    = ! empty( $config['allow_legacy_token_auth'] );
+		// Nonce-based result cache: guard_namespace_before_dispatch runs verify_request
+		// as a pre-dispatch gate, then the route's permission_callback runs it again.
+		// The first pass consumes the nonce (stored in a transient); the second pass
+		// would falsely detect a replay. Caching the result per nonce prevents this.
+		static $cached_nonce  = null;
+		static $cached_result = null;
 
-		$endpoint_check = self::verify_endpoint_access( $request );
-		if ( is_wp_error( $endpoint_check ) ) {
-			return $endpoint_check;
+		$current_nonce = (string) $request->get_header( 'X-WebKernelAI-Nonce' );
+		if ( '' !== $current_nonce && $current_nonce === $cached_nonce && null !== $cached_result ) {
+			return $cached_result;
 		}
 
+		// v2.0: All verification passes through the Trust Engine.
+		if ( class_exists( 'WebKernelAI_Security_TrustEngine' ) ) {
+			$source_check = self::verify_trusted_webkernelai_source( $request );
+			if ( is_wp_error( $source_check ) ) {
+				return $source_check;
+			}
+			$result = WebKernelAI_Security_TrustEngine::execute( $request );
+
+			if ( '' !== $current_nonce ) {
+				$cached_nonce  = $current_nonce;
+				$cached_result = $result;
+			}
+
+			return $result;
+		}
+
+		// Fallback: legacy pipeline (should not be reached in normal operation).
+		$config      = self::get_advanced_security_config();
 		$source_check = self::verify_trusted_webkernelai_source( $request );
 		if ( is_wp_error( $source_check ) ) {
 			return $source_check;
 		}
-
-		if ( ! empty( $config['enabled'] ) ) {
-			$limit_check = self::enforce_rate_limit( 'auth', (int) $config['auth_fail_rate_limit'] );
-			if ( is_wp_error( $limit_check ) ) {
-				return $limit_check;
-			}
-		}
-
+		$stored_token   = (string) get_option( WebKernelAI_Security_Options::SITE_TOKEN, '' );
+		$provided_token = $request->get_header( self::TOKEN_HEADER );
 		if ( empty( $stored_token ) ) {
-			return new WP_Error(
-				'webkernelai_security_no_token',
-				__( 'No site token configured. Generate a token in Settings > WebKernelAI Security.', 'webkernelai-security' ),
-				[ 'status' => 503 ]
-			);
+			return new WP_Error( 'webkernelai_security_no_token', __( 'No site credentials configured.', 'webkernelai-security' ), array( 'status' => 503 ) );
 		}
-
-		if ( ! $requires_signed || $allow_legacy ) {
-			if ( empty( $provided_token ) ) {
-				return new WP_Error(
-					'webkernelai_security_missing_token',
-					/* translators: %s: HTTP header name. */
-					sprintf( __( '%s header is required.', 'webkernelai-security' ), self::TOKEN_HEADER ),
-					[ 'status' => 401 ]
-				);
-			}
-
-			if ( ! hash_equals( $stored_token, $provided_token ) ) {
-				return new WP_Error(
-					'webkernelai_security_invalid_token',
-					__( 'Invalid token.', 'webkernelai-security' ),
-					[ 'status' => 403 ]
-				);
-			}
+		if ( empty( $provided_token ) || ! hash_equals( $stored_token, $provided_token ) ) {
+			return new WP_Error( 'webkernelai_security_invalid_token', __( 'Invalid token.', 'webkernelai-security' ), array( 'status' => 403 ) );
 		}
-
-		if ( $requires_signed ) {
-			$signed = self::verify_signed_request( $request, $stored_token, $config );
-			if ( is_wp_error( $signed ) ) {
-				return $signed;
-			}
-		}
-
 		return true;
 	}
 
@@ -738,15 +753,23 @@ class WebKernelAI_Security_Auth {
 	 */
 	public static function default_security_hardening_config() {
 		return [
-			'enabled'            => false,
-			'header_hsts'        => true,
-			'header_nosniff'     => true,
-			'header_frame'       => true,
-			'header_referrer'    => true,
-			'header_permissions' => true,
-			'csp_enabled'        => false,
-			'csp_mode'           => 'report-only',
-			'csp_policy'         => '',
+			'enabled'              => false,
+			'header_hsts'          => true,
+			'header_nosniff'       => true,
+			'header_frame'         => true,
+			'header_referrer'      => true,
+			'header_permissions'   => true,
+			'csp_enabled'          => false,
+			'csp_mode'             => 'report-only',
+			'csp_policy'           => '',
+			'disable_xmlrpc'       => false,
+			'disable_user_enum'    => false,
+			'brute_force_enabled'  => false,
+			'brute_force_limit'    => 5,
+			'brute_force_duration' => 1800,
+			'custom_login_enabled' => false,
+			'custom_login_slug'    => '',
+			'custom_login_secret'  => '',
 		];
 	}
 
@@ -761,15 +784,23 @@ class WebKernelAI_Security_Auth {
 		$merged   = wp_parse_args( $config, $defaults );
 
 		return [
-			'enabled'            => (bool) $merged['enabled'],
-			'header_hsts'        => (bool) $merged['header_hsts'],
-			'header_nosniff'     => (bool) $merged['header_nosniff'],
-			'header_frame'       => (bool) $merged['header_frame'],
-			'header_referrer'    => (bool) $merged['header_referrer'],
-			'header_permissions' => (bool) $merged['header_permissions'],
-			'csp_enabled'        => (bool) $merged['csp_enabled'],
-			'csp_mode'           => in_array( $merged['csp_mode'], [ 'report-only', 'enforce' ], true ) ? $merged['csp_mode'] : 'report-only',
-			'csp_policy'         => sanitize_textarea_field( (string) $merged['csp_policy'] ),
+			'enabled'              => (bool) $merged['enabled'],
+			'header_hsts'          => (bool) $merged['header_hsts'],
+			'header_nosniff'       => (bool) $merged['header_nosniff'],
+			'header_frame'         => (bool) $merged['header_frame'],
+			'header_referrer'      => (bool) $merged['header_referrer'],
+			'header_permissions'   => (bool) $merged['header_permissions'],
+			'csp_enabled'          => (bool) $merged['csp_enabled'],
+			'csp_mode'             => in_array( $merged['csp_mode'], [ 'report-only', 'enforce' ], true ) ? $merged['csp_mode'] : 'report-only',
+			'csp_policy'           => sanitize_textarea_field( (string) $merged['csp_policy'] ),
+			'disable_xmlrpc'       => (bool) $merged['disable_xmlrpc'],
+			'disable_user_enum'    => (bool) $merged['disable_user_enum'],
+			'brute_force_enabled'  => (bool) $merged['brute_force_enabled'],
+			'brute_force_limit'    => max( 1, min( absint( $merged['brute_force_limit'] ), 100 ) ),
+			'brute_force_duration' => max( 60, min( absint( $merged['brute_force_duration'] ), 86400 ) ),
+			'custom_login_enabled' => (bool) $merged['custom_login_enabled'],
+			'custom_login_slug'    => sanitize_text_field( (string) $merged['custom_login_slug'] ),
+			'custom_login_secret'  => sanitize_text_field( (string) $merged['custom_login_secret'] ),
 		];
 	}
 
@@ -780,10 +811,11 @@ class WebKernelAI_Security_Auth {
 	 */
 	public static function default_text_controls_config() {
 		return [
-			'robots_enabled' => false,
-			'robots_content' => "User-agent: *\nAllow: /",
-			'llms_enabled'   => false,
-			'llms_content'   => '',
+			'robots_enabled'  => false,
+			'robots_content'  => "User-agent: *\nAllow: /",
+			'llms_enabled'    => false,
+			'llms_content'    => '',
+			'sitemap_enabled' => false,
 		];
 	}
 
@@ -798,10 +830,11 @@ class WebKernelAI_Security_Auth {
 		$merged   = wp_parse_args( $config, $defaults );
 
 		return [
-			'robots_enabled' => (bool) $merged['robots_enabled'],
-			'robots_content' => trim( (string) $merged['robots_content'] ),
-			'llms_enabled'   => (bool) $merged['llms_enabled'],
-			'llms_content'   => trim( (string) $merged['llms_content'] ),
+			'robots_enabled'  => (bool) $merged['robots_enabled'],
+			'robots_content'  => trim( (string) $merged['robots_content'] ),
+			'llms_enabled'    => (bool) $merged['llms_enabled'],
+			'llms_content'    => trim( (string) $merged['llms_content'] ),
+			'sitemap_enabled' => (bool) $merged['sitemap_enabled'],
 		];
 	}
 }

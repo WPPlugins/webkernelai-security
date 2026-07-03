@@ -1,21 +1,21 @@
 === WebKernelAI Security ===
 Contributors: aamirsahil
-Tags: security, wordpress security, technical seo, headers, csp, malware scanner, seo metadata, file integrity
+Tags: security, wordpress security, csp, malware scanner, technical seo
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Plugin URI: https://webkernelai.com/plugins/security/
 Author: WebKernelAI
 Author URI: https://webkernelai.com
 
-Official WebKernelAI Security plugin for WordPress with advanced Technical SEO integration, security controls, integrity monitoring, CSP management, and centralized security policy management.
+AI-powered WordPress security, malware scanner, technical SEO sitemap tools, and WAF protection.
 
 == Description ==
 
-[WebKernelAI](https://webkernelai.com) is a Technical SEO and Website Security platform. The WebKernelAI Security plugin securely connects WordPress websites with the WebKernelAI dashboard for SEO synchronization, security policy management, integrity monitoring, and advanced site controls.
+[WebKernelAI](https://webkernelai.com) is a Technical SEO and Website Security platform. The WebKernelAI Security plugin securely connects WordPress websites with the WebKernelAI dashboard for SEO synchronization, security policy management, integrity monitoring, Web Application Firewall (WAF), and advanced site controls.
 
 Official Website:
 https://webkernelai.com
@@ -26,10 +26,11 @@ https://webkernelai.com/plugins/security/
 Documentation:
 https://webkernelai.com/docs/security/
 
-WebKernelAI helps developers, agencies, businesses, and production websites improve:
+WebKernelAI helps developers, businesses, and production websites improve:
 
 * Technical SEO
 * Website Security
+* Web Application Firewall (WAF) rule filters
 * Crawl Intelligence
 * JavaScript Vulnerability Detection
 * Website Malware Detection
@@ -40,17 +41,17 @@ WebKernelAI helps developers, agencies, businesses, and production websites impr
 == Core Features ==
 
 * secure token-authenticated REST API endpoints
-* signed request validation using HMAC
-* nonce replay protection
-* timestamp freshness validation
-* trusted-origin request validation
-* endpoint-level capability restrictions
-* authentication and endpoint rate limiting
-* file integrity inventory generation using SHA-256 hashing
+* signed request validation using HMAC and Ed25519 asymmetric cryptography
+* WAF Rule Engine for SQL Injection (SQLi), Cross-Site Scripting (XSS), and Local File Inclusion (LFI)
+* dynamic security telemetry monitoring & database event logs
+* brute force login lockout protections with auto-reset on successful auth
+* custom login URL slug masking with hybrid cookie & query parameter bypass
+* anonymous user enumeration blocks on user REST endpoints (403 Forbidden)
+* file integrity inventory generation with weighted overview security scoring (0-100)
 * centralized SEO metadata synchronization
 * canonical URL synchronization
 * OpenGraph metadata synchronization
-* robots.txt management
+* robots.txt management and subdirectory-safe dynamic XML sitemap generation
 * llms.txt controls
 * advanced Content Security Policy (CSP) management
 * security header management
@@ -66,6 +67,7 @@ WebKernelAI provides integrated Technical SEO and Website Security tools for Wor
 Platform capabilities include:
 
 * Technical SEO Audit
+* Web Application Firewall (WAF)
 * Crawl Intelligence
 * JavaScript Vulnerability Scanner
 * Website Malware Scanner
@@ -81,7 +83,11 @@ https://webkernelai.com
 
 WebKernelAI Security includes multiple protection layers:
 
-* HMAC request signing
+* HMAC and Ed25519 request signature verification
+* WAF engine with customizable security rule drops
+* login custom slug protection with 404 response blocks
+* brute force lockout thresholds
+* REST API endpoint restrictions (anonymous user list blocks)
 * nonce replay protection
 * timestamp freshness validation
 * trusted-origin enforcement
@@ -99,9 +105,10 @@ The plugin supports secure integrity inventory generation for supported scan mod
 Supported integrity metadata includes:
 
 * file path
-* SHA-256 hash
+* SHA-256/MD5 hash
 * file size
 * modification timestamp
+* computed security score indicators (0-100)
 
 Raw file contents are not transmitted during standard integrity operations.
 
@@ -118,6 +125,7 @@ Supported controls include:
 * robots directives
 * robots.txt management
 * llms.txt management
+* dynamic XML sitemap generation
 * archive indexing controls
 
 == Installation ==
@@ -187,6 +195,18 @@ Privacy Policy:
 https://webkernelai.com/privacy
 
 == Changelog ==
+
+= 1.0.4 =
+
+* Added Web Application Firewall (WAF) filter rules (XSS, SQLi, LFI)
+* Added Ed25519 cryptographic signature verification
+* Added Custom Login URL Slug redirect & hybrid cookie/query bypass
+* Added dynamic XML sitemaps (images, video, news) with subdirectory-safe routing
+* Added Redirects Manager (regex, wildcards, 410) & Robots visual compiler
+* Added Schema JSON-LD builder injection engine
+* Added anonymous /wp/v2/users REST API block (403 Forbidden)
+* Added brute-force lockout automatic transient reset on successful login
+* Added integrity scanning overview security scoring (0-100)
 
 = 1.0.3 =
 

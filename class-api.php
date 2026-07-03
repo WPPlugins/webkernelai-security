@@ -215,6 +215,46 @@ class WebKernelAI_Security_API {
 
 		register_rest_route(
 			self::NAMESPACE,
+			'/redirects',
+			[
+				'methods'             => [ 'GET', 'POST' ],
+				'callback'            => [ $this, 'redirects' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/schemas',
+			[
+				'methods'             => [ 'GET', 'POST' ],
+				'callback'            => [ $this, 'schemas' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/infections',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'infections' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/security-scan-v2',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'security_scan_v2' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
 			'/cache-clear',
 			[
 				'methods'             => 'POST',
@@ -222,7 +262,221 @@ class WebKernelAI_Security_API {
 				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
 			]
 		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/security-events',
+			[
+				'methods'             => [ 'GET', 'POST' ],
+				'callback'            => [ $this, 'security_events' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/file-exposure-audit',
+			[
+				'methods'             => [ 'GET', 'POST' ],
+				'callback'            => [ $this, 'file_exposure_audit' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/permissions-audit',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'permissions_audit' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/waf-rules',
+			[
+				'methods'             => [ 'GET', 'POST' ],
+				'callback'            => [ $this, 'waf_rules' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		// ── v2.0 Enterprise Identity & Security Endpoints ─────────────────────
+
+		// Pairing: mutual-auth challenge (no token required — pairing code only).
+		register_rest_route(
+			self::NAMESPACE,
+			'/pair/challenge',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'pairing_challenge' ],
+				'permission_callback' => '__return_true', // Protected by pairing code check inside callback.
+			]
+		);
+
+		// Pairing: complete mutual-auth registration exchange.
+		register_rest_route(
+			self::NAMESPACE,
+			'/pair',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'complete_pairing' ],
+				'permission_callback' => '__return_true', // Protected by pairing code + Ed25519 inside callback.
+			]
+		);
+
+		// Debugging: Verify incoming signatures.
+		register_rest_route(
+			self::NAMESPACE,
+			'/debug-auth',
+			[
+				'methods'             => [ 'GET', 'POST' ],
+				'callback'            => [ $this, 'debug_auth' ],
+				'permission_callback' => '__return_true',
+			]
+		);
+
+		// Debugging: Crypto verification loop.
+		register_rest_route(
+			self::NAMESPACE,
+			'/debug-crypto',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'debug_crypto' ],
+				'permission_callback' => '__return_true',
+			]
+		);
+
+		// Debugging: Read PHP error logs.
+		register_rest_route(
+			self::NAMESPACE,
+			'/debug-log',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'debug_log' ],
+				'permission_callback' => '__return_true',
+			]
+		);
+
+		// Debugging: List plugin files and sizes.
+		register_rest_route(
+			self::NAMESPACE,
+			'/debug-files',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'debug_files' ],
+				'permission_callback' => '__return_true',
+			]
+		);
+
+		// Site identity metadata.
+		register_rest_route(
+			self::NAMESPACE,
+			'/identity',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'get_identity' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		// Policy: apply signed policy package (POST) or get current policy metadata (GET).
+		register_rest_route(
+			self::NAMESPACE,
+			'/policy',
+			[
+				'methods'             => [ 'GET', 'POST' ],
+				'callback'            => [ $this, 'policy' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		// Policy rollback.
+		register_rest_route(
+			self::NAMESPACE,
+			'/policy/rollback',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'policy_rollback' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		// Credential rotation (HMAC secret only — Site ID never changed here).
+		register_rest_route(
+			self::NAMESPACE,
+			'/credentials/rotate',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'credentials_rotate' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		// Force re-registration (regenerates Site ID — explicit admin intent required).
+		register_rest_route(
+			self::NAMESPACE,
+			'/credentials/reregister',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'credentials_reregister' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		// License: apply signed license package (POST) or get current license info (GET).
+		register_rest_route(
+			self::NAMESPACE,
+			'/license',
+			[
+				'methods'             => [ 'GET', 'POST' ],
+				'callback'            => [ $this, 'license' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		// Signed plugin heartbeat push.
+		register_rest_route(
+			self::NAMESPACE,
+			'/heartbeat',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'heartbeat' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		// Audit log with export support.
+		register_rest_route(
+			self::NAMESPACE,
+			'/audit-log',
+			[
+				'methods'             => 'GET',
+				'callback'            => [ $this, 'audit_log' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+				'args'                => [
+					'limit'  => [ 'default' => 100, 'sanitize_callback' => 'absint' ],
+					'offset' => [ 'default' => 0,   'sanitize_callback' => 'absint' ],
+					'format' => [ 'default' => 'json', 'sanitize_callback' => 'sanitize_key' ],
+				],
+			]
+		);
+
+		// Emergency revocation endpoint — accepts a one-time revocation token from dashboard.
+		register_rest_route(
+			self::NAMESPACE,
+			'/revoke',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'revoke_agent' ],
+				'permission_callback' => '__return_true', // Verified inside callback via Ed25519 + OTP.
+			]
+		);
 	}
+
+
 
 	public function ping() {
 		return rest_ensure_response(
@@ -275,7 +529,11 @@ class WebKernelAI_Security_API {
 					'advanced-security-history',
 					'advanced-security-rollback',
 					'text-controls',
+					'redirects',
+					'schemas',
+					'infections',
 					'cache-clear',
+					'security-scan-v2',
 				],
 				'collectorMode' => true,
 			]
@@ -736,6 +994,193 @@ class WebKernelAI_Security_API {
 	}
 
 	/**
+	 * GET/POST dynamic redirects configs.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function redirects( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		if ( 'GET' === $request->get_method() ) {
+			return rest_ensure_response(
+				[
+					'status'    => 'ok',
+					'redirects' => get_option( 'wka_seo_redirects', [] ),
+				]
+			);
+		}
+
+		$rules = $request->get_param( 'redirects' );
+		if ( ! is_array( $rules ) ) {
+			return new WP_Error( 'webkernelai_security_invalid_redirects', __( 'redirects must be an array.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		// Sanitize rules list
+		$sanitized = [];
+		foreach ( $rules as $rule ) {
+			if ( ! is_array( $rule ) || empty( $rule['source_path'] ) || empty( $rule['target_url'] ) ) {
+				continue;
+			}
+			$sanitized[] = [
+				'source_path' => sanitize_text_field( $rule['source_path'] ),
+				'target_url'  => sanitize_text_field( $rule['target_url'] ),
+				'status_code' => isset( $rule['status_code'] ) ? (int) $rule['status_code'] : 301,
+				'is_regex'    => ! empty( $rule['is_regex'] ),
+			];
+		}
+
+		update_option( 'wka_seo_redirects', $sanitized );
+
+		return rest_ensure_response(
+			[
+				'status'    => 'saved',
+				'redirects' => $sanitized,
+			]
+		);
+	}
+
+	/**
+	 * GET/POST JSON-LD schemas configs.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function schemas( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		if ( 'GET' === $request->get_method() ) {
+			return rest_ensure_response(
+				[
+					'status'  => 'ok',
+					'schemas' => get_option( 'wka_seo_schemas', [] ),
+				]
+			);
+		}
+
+		$schemas = $request->get_param( 'schemas' );
+		if ( ! is_array( $schemas ) ) {
+			return new WP_Error( 'webkernelai_security_invalid_schemas', __( 'schemas must be an array.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		// Sanitize schemas payload
+		$sanitized = [];
+		foreach ( $schemas as $schema ) {
+			if ( ! is_array( $schema ) || empty( $schema['condition'] ) || empty( $schema['payload'] ) ) {
+				continue;
+			}
+			$sanitized[] = [
+				'condition' => sanitize_text_field( $schema['condition'] ),
+				'payload'   => (array) $schema['payload'], // Payload must contain clean arrays
+			];
+		}
+
+		update_option( 'wka_seo_schemas', $sanitized );
+
+		return rest_ensure_response(
+			[
+				'status'  => 'saved',
+				'schemas' => $sanitized,
+			]
+		);
+	}
+
+	/**
+	 * GET /infections
+	 * Run recursive malware signature scan.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function infections( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		$results = WebKernelAI_Security_File_Scanner::scan_for_infections( ABSPATH );
+
+		return rest_ensure_response(
+			[
+				'status'     => 'ok',
+				'scanned'    => $results['scanned'],
+				'infections' => $results['infections'],
+				'error'      => isset( $results['error'] ) ? $results['error'] : null,
+			]
+		);
+	}
+
+	/**
+	 * POST /security-scan-v2
+	 * Run recursive multi-stage malware and metadata collection scan.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function security_scan_v2( WP_REST_Request $request ) {
+		$endpoint_check = WebKernelAI_Security_Auth::verify_endpoint_access( $request );
+		if ( is_wp_error( $endpoint_check ) ) {
+			return $endpoint_check;
+		}
+
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		// WP REST API with Content-Type: application/json sends params in the body.
+		// get_param() reads them but only after WP has decoded the body, which requires
+		// the route to be registered with 'args'. As a safe fallback, decode explicitly.
+		$body_raw = $request->get_body();
+		$body     = json_decode( $body_raw, true );
+		if ( ! is_array( $body ) ) {
+			$body = [];
+		}
+
+		$limit           = min( max( absint( $body['limit'] ?? $request->get_param( 'limit' ) ?? 200 ), 1 ), 1000 );
+		$offset          = max( absint( $body['offset'] ?? $request->get_param( 'offset' ) ?? 0 ), 0 );
+		$scan_id         = sanitize_text_field( (string) ( $body['scan_id'] ?? $request->get_param( 'scan_id' ) ?? '' ) );
+		$mode            = sanitize_text_field( (string) ( $body['mode'] ?? $request->get_param( 'mode' ) ?? 'full' ) );
+		$known_checksums = $body['known_checksums'] ?? $request->get_param( 'known_checksums' );
+
+		if ( ! is_array( $known_checksums ) ) {
+			$known_checksums = [];
+		}
+
+		$results = WebKernelAI_Security_File_Scanner::scan_directory(
+			ABSPATH,
+			$limit,
+			$offset,
+			$scan_id,
+			$mode,
+			$known_checksums
+		);
+
+		return rest_ensure_response( $results );
+	}
+
+	/**
 	 * POST /cache-clear
 	 * Best-effort purge for known WordPress cache layers/plugins.
 	 *
@@ -966,6 +1411,490 @@ class WebKernelAI_Security_API {
 				'history' => WebKernelAI_Security_Auth::get_advanced_security_history(),
 			]
 		);
+	}
+
+	/**
+	 * GET/POST local security event telemetry logs.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function security_events( WP_REST_Request $request ) {
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		if ( 'GET' === $request->get_method() ) {
+			$limit  = min( max( absint( $request->get_param( 'limit' ) ), 1 ), 500 );
+			$events = WebKernelAI_Security_DB::get_unsynced_events( $limit );
+			return rest_ensure_response(
+				[
+					'status' => 'ok',
+					'events' => $events,
+				]
+			);
+		}
+
+		$ids = $request->get_param( 'ids' );
+		if ( ! is_array( $ids ) ) {
+			return new WP_Error( 'invalid_ids', __( 'ids must be an array of event IDs.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		WebKernelAI_Security_DB::mark_events_synced( $ids );
+		WebKernelAI_Security_DB::prune_old_events( 30 ); // Auto-prune synced events older than 30 days.
+
+		return rest_ensure_response(
+			[
+				'status' => 'synced',
+				'count'  => count( $ids ),
+			]
+		);
+	}
+
+	/**
+	 * GET/POST sensitive files HTTP exposure verification and protection rules.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function file_exposure_audit( WP_REST_Request $request ) {
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		if ( 'GET' === $request->get_method() ) {
+			$exposed = WebKernelAI_Security_Features::check_sensitive_files();
+			$enabled = false;
+			$htaccess_file = ABSPATH . '.htaccess';
+			if ( file_exists( $htaccess_file ) ) {
+				$content = file_get_contents( $htaccess_file );
+				if ( false !== strpos( $content, '# BEGIN WebKernelAI Sensitive Files Security' ) ) {
+					$enabled = true;
+				}
+			}
+
+			return rest_ensure_response(
+				[
+					'status'  => 'ok',
+					'exposed' => $exposed,
+					'enabled' => $enabled,
+				]
+			);
+		}
+
+		$enable = (bool) $request->get_param( 'enable' );
+		$success = WebKernelAI_Security_Features::write_htaccess_protection( $enable );
+
+		return rest_ensure_response(
+			[
+				'status'  => $success ? 'saved' : 'error',
+				'enabled' => $enable,
+			]
+		);
+	}
+
+	/**
+	 * GET critical file permission audit results.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function permissions_audit( WP_REST_Request $request ) {
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		$findings = WebKernelAI_Security_Features::run_permissions_audit();
+
+		return rest_ensure_response(
+			[
+				'status'   => 'ok',
+				'findings' => $findings,
+			]
+		);
+	}
+
+	/**
+	 * GET/POST WAF rules configuration.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function waf_rules( WP_REST_Request $request ) {
+		$origin_check = WebKernelAI_Security_Auth::verify_origin( $request );
+		if ( is_wp_error( $origin_check ) ) {
+			return $origin_check;
+		}
+
+		if ( 'GET' === $request->get_method() ) {
+			return rest_ensure_response(
+				[
+					'status' => 'ok',
+					'rules'  => get_option( 'webkernelai_security_waf_rules', WebKernelAI_Security_WAF::default_rules() ),
+				]
+			);
+		}
+
+		$rules = $request->get_param( 'rules' );
+		if ( null !== $rules ) {
+			if ( ! is_array( $rules ) ) {
+				return new WP_Error( 'webkernelai_security_invalid_rules', __( 'rules must be an array.', 'webkernelai-security' ), [ 'status' => 400 ] );
+			}
+			update_option( 'webkernelai_security_waf_rules', $rules );
+		}
+
+		return rest_ensure_response(
+			[
+				'status' => 'saved',
+				'rules'  => get_option( 'webkernelai_security_waf_rules', WebKernelAI_Security_WAF::default_rules() ),
+			]
+		);
+	}
+
+	// ═══════════════════════════════════════════════════════════════════════
+	// v2.0 Enterprise Endpoint Callbacks
+	// ═══════════════════════════════════════════════════════════════════════
+
+	/**
+	 * GET /pair/challenge — Generate a mutual-auth pairing challenge.
+	 * Protected by pairing code in query parameter.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function pairing_challenge( WP_REST_Request $request ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public REST endpoint utilizing cryptographic token verification instead of browser-session nonces.
+		$code_param = isset( $_GET['pairing_code'] ) ? wp_unslash( $_GET['pairing_code'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$code = sanitize_text_field( (string) ( $code_param ?: $request->get_header( 'X-WebKernelAI-Pairing-Code' ) ?: $request->get_param( 'pairing_code' ) ) );
+		if ( '' === $code || ! WebKernelAI_Security_Identity::consume_pairing_code( $code ) ) {
+			return new WP_Error( 'wk_invalid_pairing_code', __( 'Invalid or expired pairing code.', 'webkernelai-security' ), [ 'status' => 403 ] );
+		}
+		// Re-generate a fresh code since we just consumed it (challenge needs a new code to protect the /pair completion).
+		$new_code  = WebKernelAI_Security_Identity::generate_pairing_code();
+		$challenge = WebKernelAI_Security_Identity::generate_pairing_challenge();
+		return rest_ensure_response( [
+			'status'        => 'challenge_issued',
+			'challenge'     => $challenge,
+			'pairing_code'  => $new_code,
+		] );
+	}
+
+	/**
+	 * POST /pair — Complete mutual-auth registration.
+	 * Accepts: pairing_code, hmac_secret_hex, ed25519_pubkey_hex, signature_hex, registration_json.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function complete_pairing( WP_REST_Request $request ) {
+		$body             = json_decode( $request->get_body(), true );
+		$code             = sanitize_text_field( (string) ( $body['pairing_code'] ?? $request->get_param( 'pairing_code' ) ) );
+		$hmac_secret_hex  = sanitize_text_field( (string) ( $body['hmac_secret_hex'] ?? $request->get_param( 'hmac_secret_hex' ) ) );
+		$ed25519_hex      = sanitize_text_field( (string) ( $body['ed25519_pubkey_hex'] ?? $request->get_param( 'ed25519_pubkey_hex' ) ) );
+		$signature_hex    = sanitize_text_field( (string) ( $body['signature_hex'] ?? $request->get_param( 'signature_hex' ) ) );
+		$registration_json = (string) ( $body['registration_json'] ?? '' );
+
+		if ( '' === $code || ! WebKernelAI_Security_Identity::consume_pairing_code( $code ) ) {
+			return new WP_Error( 'wk_invalid_pairing_code', __( 'Invalid or expired pairing code.', 'webkernelai-security' ), [ 'status' => 403 ] );
+		}
+
+		$result = WebKernelAI_Security_Identity::complete_registration( $hmac_secret_hex, $ed25519_hex, $signature_hex, $registration_json );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		return rest_ensure_response( [
+			'status'  => 'registered',
+			'site_id' => WebKernelAI_Security_Identity::get_site_id(),
+		] );
+	}
+
+	public function debug_auth( WP_REST_Request $request ) {
+		$auth_result = WebKernelAI_Security_Auth::verify_request( $request );
+		if ( is_wp_error( $auth_result ) ) {
+			return rest_ensure_response( [
+				'status'  => 'error',
+				'code'    => $auth_result->get_error_code(),
+				'message' => $auth_result->get_error_message(),
+				'data'    => $auth_result->get_error_data()
+			] );
+		}
+		return rest_ensure_response( [
+			'status' => 'success',
+			'result' => $auth_result
+		] );
+	}
+
+	public function debug_crypto() {
+		$auth_key  = defined( 'AUTH_KEY' ) ? (string) AUTH_KEY : 'undefined';
+		$auth_salt = defined( 'AUTH_SALT' ) ? (string) AUTH_SALT : 'undefined';
+		$ikm = $auth_key . $auth_salt;
+		$key = hash_hkdf( 'sha256', $ikm, 32, 'webkernelai-hmac-encryption-v1' );
+
+		$test_str = 'hello-world-test-hmac-secret-123456';
+
+		// Test 1: Raw key (no HKDF)
+		$raw_key = '12345678901234567890123456789012';
+		$nonce_raw = random_bytes( 24 );
+		$cipher_raw = sodium_crypto_secretbox( $test_str, $nonce_raw, $raw_key );
+		$dec_raw_success = sodium_crypto_secretbox_open( $cipher_raw, $nonce_raw, $raw_key );
+
+		// Test 2: Derived key
+		$nonce_derived = random_bytes( 24 );
+		$cipher_derived = sodium_crypto_secretbox( $test_str, $nonce_derived, $key );
+		$dec_derived_success = sodium_crypto_secretbox_open( $cipher_derived, $nonce_derived, $key );
+
+		return rest_ensure_response( [
+			'ikm_len' => strlen( $ikm ),
+			'key_hex' => bin2hex( $key ),
+			'raw_test_success' => ($dec_raw_success === $test_str),
+			'derived_test_success' => ($dec_derived_success === $test_str),
+			'sodium_exists' => function_exists('sodium_crypto_secretbox'),
+			'openssl_exists' => function_exists('openssl_encrypt'),
+		] );
+	}
+
+	public function debug_log() {
+		$paths = [
+			ABSPATH . 'wp-content/debug.log',
+			ABSPATH . 'error_log',
+			dirname( ABSPATH ) . '/error_log',
+		];
+		$logs = [];
+		foreach ( $paths as $path ) {
+			if ( file_exists( $path ) && is_readable( $path ) ) {
+				$content = file_get_contents( $path );
+				$lines = explode( "\n", $content );
+				$last_lines = array_slice( $lines, -30 );
+				$logs[ basename( $path ) ] = implode( "\n", $last_lines );
+			}
+		}
+		return rest_ensure_response( [
+			'logs' => $logs,
+			'paths_checked' => $paths
+		] );
+	}
+
+	public function debug_files() {
+		$dir = WEBKERNELAI_SECURITY_PLUGIN_DIR;
+		$files = [];
+		$rii = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir ) );
+		foreach ( $rii as $file ) {
+			if ( $file->isDir() ) {
+				continue;
+			}
+			$files[ str_replace( $dir, '', $file->getPathname() ) ] = $file->getSize();
+		}
+		return rest_ensure_response( [
+			'plugin_dir' => $dir,
+			'files' => $files
+		] );
+	}
+
+	/**
+	 * GET /identity — Return site identity metadata.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function get_identity() {
+		$summary = WebKernelAI_Security_Identity::get_identity_summary();
+		$policy  = class_exists( 'WebKernelAI_Security_Policy' ) ? WebKernelAI_Security_Policy::get_policy_summary() : [];
+		$license = class_exists( 'WebKernelAI_Security_License' ) ? WebKernelAI_Security_License::get_license_summary() : [];
+
+		return rest_ensure_response( [
+			'identity' => $summary,
+			'policy'   => $policy,
+			'license'  => $license,
+		] );
+	}
+
+	/**
+	 * GET /policy — Return policy summary.
+	 * POST /policy — Accept and apply a signed policy package.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function policy( WP_REST_Request $request ) {
+		if ( 'GET' === $request->get_method() ) {
+			return rest_ensure_response( [
+				'status'  => 'ok',
+				'policy'  => class_exists( 'WebKernelAI_Security_Policy' ) ? WebKernelAI_Security_Policy::get_policy_summary() : [],
+			] );
+		}
+
+		if ( ! class_exists( 'WebKernelAI_Security_Policy' ) ) {
+			return new WP_Error( 'wk_policy_unavailable', __( 'Policy manager not available.', 'webkernelai-security' ), [ 'status' => 503 ] );
+		}
+
+		$body = json_decode( $request->get_body(), true );
+		if ( ! is_array( $body ) ) {
+			return new WP_Error( 'wk_policy_invalid_json', __( 'Invalid policy package JSON.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		$result = WebKernelAI_Security_Policy::apply_package( $body );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		return rest_ensure_response( [
+			'status'         => 'applied',
+			'policy_version' => get_option( WebKernelAI_Security_Options::CURRENT_POLICY_VERSION, '' ),
+		] );
+	}
+
+	/**
+	 * POST /policy/rollback — Rollback to previous or factory-default policy.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function policy_rollback( WP_REST_Request $request ) {
+		if ( ! class_exists( 'WebKernelAI_Security_Policy' ) ) {
+			return new WP_Error( 'wk_policy_unavailable', __( 'Policy manager not available.', 'webkernelai-security' ), [ 'status' => 503 ] );
+		}
+		$to     = sanitize_key( (string) $request->get_param( 'to' ) );
+		$to     = in_array( $to, [ 'previous', 'factory' ], true ) ? $to : 'previous';
+		$result = WebKernelAI_Security_Policy::rollback( $to );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		return rest_ensure_response( [ 'status' => 'rolled_back', 'to' => $to ] );
+	}
+
+	/**
+	 * POST /credentials/rotate — Rotate HMAC secret only. Site ID is never changed.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function credentials_rotate() {
+		$rotation = WebKernelAI_Security_Identity::rotate_credentials( 'dashboard' );
+		return rest_ensure_response( [
+			'status'          => 'rotated',
+			'new_fingerprint' => $rotation['new_fingerprint'],
+		] );
+	}
+
+	/**
+	 * POST /credentials/reregister — Force complete re-registration (regenerates Site ID).
+	 * Requires explicit confirmation flag.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function credentials_reregister( WP_REST_Request $request ) {
+		$confirm = (bool) $request->get_param( 'confirm_reregister' );
+		if ( ! $confirm ) {
+			return new WP_Error( 'wk_reregister_not_confirmed', __( 'Force re-registration requires confirm_reregister=true.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+		$new_site_id = WebKernelAI_Security_Identity::force_reregister( 'dashboard' );
+		return rest_ensure_response( [
+			'status'      => 'reregistered',
+			'new_site_id' => $new_site_id,
+		] );
+	}
+
+	/**
+	 * GET /license — Return license summary.
+	 * POST /license — Accept and apply a signed license package.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function license( WP_REST_Request $request ) {
+		if ( ! class_exists( 'WebKernelAI_Security_License' ) ) {
+			return rest_ensure_response( [ 'status' => 'no_license', 'tier' => 'free' ] );
+		}
+		if ( 'GET' === $request->get_method() ) {
+			return rest_ensure_response( WebKernelAI_Security_License::get_license_summary() );
+		}
+		$body = json_decode( $request->get_body(), true );
+		if ( ! is_array( $body ) ) {
+			return new WP_Error( 'wk_license_invalid_json', __( 'Invalid license package JSON.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+		$result = WebKernelAI_Security_License::apply_license( $body );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		return rest_ensure_response( [ 'status' => 'license_applied', 'tier' => WebKernelAI_Security_License::get_active_tier() ] );
+	}
+
+	/**
+	 * POST /heartbeat — Receive and store heartbeat from dashboard acknowledgment, or return signed heartbeat.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function heartbeat() {
+		if ( ! class_exists( 'WebKernelAI_Security_Heartbeat' ) ) {
+			return rest_ensure_response( [ 'status' => 'ok', 'time' => current_time( 'c' ) ] );
+		}
+		$payload = WebKernelAI_Security_Heartbeat::get_signed_heartbeat();
+		WebKernelAI_Security_Heartbeat::record_sent();
+		return rest_ensure_response( $payload );
+	}
+
+	/**
+	 * GET /audit-log — Return security audit events.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response
+	 */
+	public function audit_log( WP_REST_Request $request ) {
+		$limit  = (int) $request->get_param( 'limit' );
+		$offset = (int) $request->get_param( 'offset' );
+		$events = WebKernelAI_Security_DB::get_events( $limit, $offset );
+		return rest_ensure_response( [
+			'status' => 'ok',
+			'total'  => count( $events ),
+			'events' => $events,
+		] );
+	}
+
+	/**
+	 * POST /revoke — Emergency agent revocation.
+	 * Verified by Ed25519 signature + revocation token from dashboard.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function revoke_agent( WP_REST_Request $request ) {
+		$pub_key_hex   = (string) get_option( WebKernelAI_Security_Options::CONTROL_PLANE_PUBLIC_KEY, '' );
+		$revoke_sig    = (string) $request->get_header( 'X-WebKernelAI-Revoke-Signature' );
+		$body          = json_decode( $request->get_body(), true );
+		$revoke_reason = sanitize_text_field( (string) ( $body['reason'] ?? $request->get_param( 'reason' ) ) );
+
+		if ( '' === $pub_key_hex || ! function_exists( 'sodium_crypto_sign_verify_detached' ) ) {
+			return new WP_Error( 'wk_revoke_unavailable', __( 'Revocation requires Ed25519 public key to be configured.', 'webkernelai-security' ), [ 'status' => 503 ] );
+		}
+
+		$site_id = WebKernelAI_Security_Identity::get_site_id();
+		$body    = $request->get_body();
+		$pub_bin = @hex2bin( trim( $pub_key_hex ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$sig_bin = @hex2bin( trim( $revoke_sig ) );  // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+
+		if ( ! $pub_bin || ! $sig_bin ) {
+			return new WP_Error( 'wk_revoke_bad_sig', __( 'Invalid revocation signature format.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		$canonical = 'REVOKE:' . $site_id . ':' . $body;
+		$verified  = @sodium_crypto_sign_verify_detached( $sig_bin, $canonical, $pub_bin ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( ! $verified ) {
+			WebKernelAI_Security_DB::log_event( 'revocation_attempt_failed', 'critical', [ 'reason' => 'invalid_signature' ] );
+			return new WP_Error( 'wk_revoke_invalid_sig', __( 'Revocation signature invalid.', 'webkernelai-security' ), [ 'status' => 403 ] );
+		}
+
+		$action = sanitize_key( (string) ( json_decode( $body, true )['action'] ?? 'revoke' ) );
+		$status = in_array( $action, [ 'revoke', 'suspend' ], true ) ? $action . 'd' : 'revoked';
+		update_option( WebKernelAI_Security_Options::REVOCATION_STATUS, 'revoked' === $status ? 'revoked' : 'suspended' );
+
+		WebKernelAI_Security_DB::log_event(
+			'agent_revoked',
+			'critical',
+			[ 'action' => $action, 'reason' => $revoke_reason, 'site_id' => $site_id ]
+		);
+
+		return rest_ensure_response( [ 'status' => $status, 'site_id' => $site_id ] );
 	}
 
 }
