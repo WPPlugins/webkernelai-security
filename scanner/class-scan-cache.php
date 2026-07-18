@@ -72,8 +72,7 @@ class WebKernelAI_Security_Scan_Cache {
 	 */
 	public static function clear_all_caches() {
 		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Safe direct database query delete operation for option names matching prefix webkernelai_scan_cache_.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.NoCaching -- Directly clearing all custom scan cache options from option table.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Safe direct database query delete operation for option names matching prefix webkernelai_scan_cache_.
 		$wpdb->query(
 			$wpdb->prepare(
 				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",

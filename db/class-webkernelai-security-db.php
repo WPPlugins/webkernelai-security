@@ -321,6 +321,39 @@ class WebKernelAI_Security_DB {
 	}
 
 	/**
+	 * Retrieve all events with pagination limits for audit log endpoint.
+	 *
+	 * @param int $limit Max rows.
+	 * @param int $offset Offset.
+	 * @return array
+	 */
+	public static function get_events( $limit = 100, $offset = 0 ) {
+		global $wpdb;
+		$limit  = absint( $limit );
+		$offset = absint( $offset );
+
+		if ( $limit <= 0 ) {
+			$limit = 100;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- telemetry read.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id, event_type, severity, user_id, ip_address, user_agent, details, created_at
+				FROM %i
+				ORDER BY id DESC
+				LIMIT %d OFFSET %d',
+				self::events_table_name(),
+				$limit,
+				$offset
+			),
+			ARRAY_A
+		);
+
+		return is_array( $rows ) ? $rows : [];
+	}
+
+	/**
 	 * Retrieve unsynced events for SaaS pickup.
 	 *
 	 * @param int $limit Max rows.

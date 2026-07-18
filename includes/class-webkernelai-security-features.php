@@ -461,9 +461,17 @@ class WebKernelAI_Security_Features {
 				$code = wp_remote_retrieve_response_code( $response );
 				if ( 200 === $code ) {
 					$body = substr( wp_remote_retrieve_body( $response ), 0, 100 );
-					// Make sure it wasn't a standard soft 404 / redirect to homepage
-					if ( false === strpos( $body, '<html' ) || false !== strpos( strtolower( $file ), 'readme' ) ) {
-						$exposed[] = $file;
+					$is_php = 'php' === strtolower( pathinfo( $file, PATHINFO_EXTENSION ) );
+					if ( $is_php ) {
+						// For PHP files (like wp-config.php), they are only exposed if the raw source code (containing PHP tags) is leaked
+						if ( false !== strpos( $body, '<?php' ) ) {
+							$exposed[] = $file;
+						}
+					} else {
+						// Make sure it wasn't a standard soft 404 / redirect to homepage
+						if ( false === strpos( $body, '<html' ) || false !== strpos( strtolower( $file ), 'readme' ) ) {
+							$exposed[] = $file;
+						}
 					}
 				}
 			}
@@ -513,8 +521,7 @@ class WebKernelAI_Security_Features {
 			$content = $rules . ltrim( $content );
 		}
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_put_contents_file_put_contents -- Writing security rules directly to the root .htaccess file to enforce access controls.
-		// phpcs:ignore WordPress.Security.SafeInput.UnsafeWrite -- Target is the core site server configuration file.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_put_contents_file_put_contents, WordPress.Security.SafeInput.UnsafeWrite, PluginCheck.CodeAnalysis.WriteFile.ABSPATHDetected -- Target is the core site server configuration file (.htaccess) in the WordPress root directory.
 		return false !== file_put_contents( $htaccess_file, $content );
 	}
 

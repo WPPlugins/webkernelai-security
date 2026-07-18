@@ -474,6 +474,43 @@ class WebKernelAI_Security_API {
 				'permission_callback' => '__return_true', // Verified inside callback via Ed25519 + OTP.
 			]
 		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/plugin/update',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'update_plugin' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/users',
+			[
+				[
+					'methods'             => 'GET',
+					'callback'            => [ $this, 'get_users' ],
+					'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+				],
+				[
+					'methods'             => 'DELETE',
+					'callback'            => [ $this, 'delete_user' ],
+					'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+				]
+			]
+		);
+
+		register_rest_route(
+			self::NAMESPACE,
+			'/delete-file',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'delete_file' ],
+				'permission_callback' => [ 'WebKernelAI_Security_Auth', 'verify_request' ],
+			]
+		);
 	}
 
 
@@ -1566,9 +1603,7 @@ class WebKernelAI_Security_API {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function pairing_challenge( WP_REST_Request $request ) {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Public REST endpoint utilizing cryptographic token verification instead of browser-session nonces.
-		$code_param = isset( $_GET['pairing_code'] ) ? wp_unslash( $_GET['pairing_code'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$code = sanitize_text_field( (string) ( $code_param ?: $request->get_header( 'X-WebKernelAI-Pairing-Code' ) ?: $request->get_param( 'pairing_code' ) ) );
+		$code = sanitize_text_field( (string) ( $request->get_header( 'X-WebKernelAI-Pairing-Code' ) ?: $request->get_param( 'pairing_code' ) ) );
 		if ( '' === $code || ! WebKernelAI_Security_Identity::consume_pairing_code( $code ) ) {
 			return new WP_Error( 'wk_invalid_pairing_code', __( 'Invalid or expired pairing code.', 'webkernelai-security' ), [ 'status' => 403 ] );
 		}
@@ -1701,7 +1736,8 @@ class WebKernelAI_Security_API {
 	public function get_identity() {
 		$summary = WebKernelAI_Security_Identity::get_identity_summary();
 		$policy  = class_exists( 'WebKernelAI_Security_Policy' ) ? WebKernelAI_Security_Policy::get_policy_summary() : [];
-		$license = class_exists( 'WebKernelAI_Security_License' ) ? WebKernelAI_Security_License::get_license_summary() : [];
+		$license_obj = class_exists( 'WebKernelAI_Security_License' ) ? new WebKernelAI_Security_License() : null;
+		$license = $license_obj ? $license_obj->get_license_summary() : [];
 
 		return rest_ensure_response( [
 			'identity' => $summary,
@@ -1806,18 +1842,19 @@ class WebKernelAI_Security_API {
 		if ( ! class_exists( 'WebKernelAI_Security_License' ) ) {
 			return rest_ensure_response( [ 'status' => 'no_license', 'tier' => 'free' ] );
 		}
+		$license_obj = new WebKernelAI_Security_License();
 		if ( 'GET' === $request->get_method() ) {
-			return rest_ensure_response( WebKernelAI_Security_License::get_license_summary() );
+			return rest_ensure_response( $license_obj->get_license_summary() );
 		}
 		$body = json_decode( $request->get_body(), true );
 		if ( ! is_array( $body ) ) {
 			return new WP_Error( 'wk_license_invalid_json', __( 'Invalid license package JSON.', 'webkernelai-security' ), [ 'status' => 400 ] );
 		}
-		$result = WebKernelAI_Security_License::apply_license( $body );
+		$result = $license_obj->apply_license( $body );
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
-		return rest_ensure_response( [ 'status' => 'license_applied', 'tier' => WebKernelAI_Security_License::get_active_tier() ] );
+		return rest_ensure_response( [ 'status' => 'license_applied', 'tier' => $license_obj->get_active_tier() ] );
 	}
 
 	/**
@@ -1829,8 +1866,9 @@ class WebKernelAI_Security_API {
 		if ( ! class_exists( 'WebKernelAI_Security_Heartbeat' ) ) {
 			return rest_ensure_response( [ 'status' => 'ok', 'time' => current_time( 'c' ) ] );
 		}
-		$payload = WebKernelAI_Security_Heartbeat::get_signed_heartbeat();
-		WebKernelAI_Security_Heartbeat::record_sent();
+		$heartbeat = new WebKernelAI_Security_Heartbeat();
+		$payload = $heartbeat->get_signed_heartbeat();
+		$heartbeat->record_sent();
 		return rest_ensure_response( $payload );
 	}
 
@@ -1895,6 +1933,170 @@ class WebKernelAI_Security_API {
 		);
 
 		return rest_ensure_response( [ 'status' => $status, 'site_id' => $site_id ] );
+	}
+
+	/**
+	 * Remote self-update trigger.
+	 *
+	 * Downloads the latest plugin zip from the provided URL, upgrades itself, and reactivates.
+	 */
+	public function update_plugin( WP_REST_Request $request ) {
+		$download_url = esc_url_raw( $request->get_param( 'download_url' ) );
+		if ( empty( $download_url ) ) {
+			return new WP_Error( 'wka_missing_download_url', __( 'Missing or invalid download URL', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		// Ensure WordPress filesystem and upgrader classes are available
+		require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+		require_once ABSPATH . 'wp-admin/includes/class-automatic-upgrader-skin.php';
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+
+		$skin = new Automatic_Upgrader_Skin();
+		$upgrader = new Plugin_Upgrader( $skin );
+
+		// The plugin slug inside WP plugins directory
+		$plugin_slug = 'webkernelai-security/webkernelai-security.php';
+
+		// Deactivate temporarily to avoid file locks
+		deactivate_plugins( $plugin_slug );
+
+		// Inject the download URL into the update transient so that Plugin_Upgrader knows where to download it from
+		$current = get_site_transient( 'update_plugins' );
+		if ( ! is_object( $current ) ) {
+			$current = new stdClass();
+		}
+		if ( ! isset( $current->response ) || ! is_array( $current->response ) ) {
+			$current->response = [];
+		}
+		$current->response[ $plugin_slug ] = (object) [
+			'slug'        => 'webkernelai-security',
+			'plugin'      => $plugin_slug,
+			'new_version' => '9.9.9', // Force higher version to trigger upgrade
+			'package'     => $download_url,
+		];
+		set_site_transient( 'update_plugins', $current );
+
+		// Execute update
+		$result = $upgrader->upgrade( $plugin_slug );
+
+		// Clean up the temporary transient injection
+		$current = get_site_transient( 'update_plugins' );
+		if ( is_object( $current ) && isset( $current->response[ $plugin_slug ] ) ) {
+			unset( $current->response[ $plugin_slug ] );
+			set_site_transient( 'update_plugins', $current );
+		}
+
+		if ( is_wp_error( $result ) ) {
+			activate_plugin( $plugin_slug );
+			return $result;
+		}
+
+		if ( ! $result ) {
+			activate_plugin( $plugin_slug );
+			return new WP_Error( 'wka_upgrade_failed', __( 'Plugin upgrade failed.', 'webkernelai-security' ), [ 'status' => 500 ] );
+		}
+
+		// Reactivate upgraded plugin
+		activate_plugin( $plugin_slug );
+
+		return rest_ensure_response( [
+			'success' => true,
+			'message' => __( 'Plugin updated and reactivated successfully.', 'webkernelai-security' ),
+		] );
+	}
+
+	/**
+	 * List WordPress users.
+	 */
+	public function get_users( WP_REST_Request $request ) {
+		$users = get_users();
+		$list = [];
+		foreach ( $users as $u ) {
+			$list[] = [
+				'id'         => $u->ID,
+				'login'      => $u->user_login,
+				'email'      => $u->user_email,
+				'roles'      => $u->roles,
+				'registered' => $u->user_registered,
+			];
+		}
+		return rest_ensure_response( [ 'success' => true, 'users' => $list ] );
+	}
+
+	/**
+	 * Remote delete user request callback.
+	 */
+	public function delete_user( WP_REST_Request $request ) {
+		$id = $request->get_param( 'id' );
+		if ( empty( $id ) ) {
+			return new WP_Error( 'wka_missing_id', __( 'Missing user ID', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+
+		$current_user_id = get_current_user_id();
+		if ( (int) $id === $current_user_id ) {
+			return new WP_Error( 'wka_self_delete', __( 'Cannot delete the currently logged-in user context.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		// Safety check: block if there is only 1 user left on the site
+		$user_count  = count_users();
+		$total_users = $user_count['total_users'] ?? 0;
+		if ( $total_users <= 1 ) {
+			return new WP_Error( 'wka_delete_last_user', __( 'Cannot delete the only remaining user on the site.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		// Safety check: block deletion of the first registered user (primary admin/creator)
+		$first_user_query = get_users( [
+			'orderby' => 'user_registered',
+			'order'   => 'ASC',
+			'number'  => 1,
+		] );
+		if ( ! empty( $first_user_query ) ) {
+			$first_user = $first_user_query[0];
+			if ( (int) $id === (int) $first_user->ID ) {
+				return new WP_Error( 'wka_delete_first_user', __( 'Cannot delete the first registered user (primary administrator) of the site.', 'webkernelai-security' ), [ 'status' => 400 ] );
+			}
+		}
+
+		$deleted = wp_delete_user( (int) $id );
+		if ( ! $deleted ) {
+			return new WP_Error( 'wka_delete_failed', __( 'Failed to delete user.', 'webkernelai-security' ), [ 'status' => 500 ] );
+		}
+
+		return rest_ensure_response( [ 'success' => true, 'message' => __( 'User deleted successfully.', 'webkernelai-security' ) ] );
+	}
+
+	/**
+	 * POST /delete-file — Securely delete a sensitive file (e.g., readme.html, license.txt, wp-config-sample.php).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public function delete_file( WP_REST_Request $request ) {
+		$file_key = sanitize_text_field( wp_unslash( $request->get_param( 'fileKey' ) ? $request->get_param( 'fileKey' ) : $request->get_param( 'file_key' ) ) );
+		$allowed = [
+			'readme.html'          => ABSPATH . 'readme.html',
+			'readme.txt'           => ABSPATH . 'readme.txt',
+			'license.txt'          => ABSPATH . 'license.txt',
+			'wp-config-sample.php' => ABSPATH . 'wp-config-sample.php',
+		];
+
+		if ( ! isset( $allowed[ $file_key ] ) ) {
+			return new WP_Error( 'wk_invalid_file', __( 'Invalid or unauthorized file deletion target.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		$filepath = $allowed[ $file_key ];
+		if ( ! file_exists( $filepath ) ) {
+			return new WP_Error( 'wk_file_not_found', __( 'File does not exist.', 'webkernelai-security' ), [ 'status' => 404 ] );
+		}
+
+		if ( ! wp_delete_file( $filepath ) ) {
+			return new WP_Error( 'wk_delete_file_failed', __( 'Failed to delete the file. Check permissions.', 'webkernelai-security' ), [ 'status' => 500 ] );
+		}
+
+		return rest_ensure_response( [ 'success' => true, 'message' => sprintf( '%s has been deleted successfully for security hardening.', $file_key ) ] );
 	}
 
 }

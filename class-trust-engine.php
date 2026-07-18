@@ -432,10 +432,12 @@ class WebKernelAI_Security_TrustEngine {
 	 */
 	private static function verify_license( string $feature ) {
 		if ( class_exists( 'WebKernelAI_Security_License' ) ) {
+			$license_obj = new WebKernelAI_Security_License();
+			if ( $license_obj->is_feature_enabled( $feature ) ) {
+				return true;
+			}
 			/* translators: %s: Feature name. */
-			return WebKernelAI_Security_License::is_feature_enabled( $feature )
-				? true
-				: new WP_Error( 'wk_feature_unlicensed', sprintf( __( 'Feature "%s" requires an active license.', 'webkernelai-security' ), esc_html( $feature ) ), array( 'status' => 402 ) );
+			return new WP_Error( 'wk_feature_unlicensed', sprintf( __( 'Feature "%s" requires an active license.', 'webkernelai-security' ), esc_html( $feature ) ), array( 'status' => 402 ) );
 		}
 		return true;
 	}

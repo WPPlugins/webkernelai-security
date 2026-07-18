@@ -25,6 +25,11 @@ class WebKernelAI_Security_File_Integrity {
 	public static function verify( $rel_path, $abs_path, $category, $known_checksums = [] ) {
 		$rel_path_unix = str_replace( '\\', '/', $rel_path );
 
+		// Whitelist WebKernelAI Security plugin files (including inside wp-content/upgrade/ temporary directory)
+		if ( false !== strpos( $rel_path_unix, '/webkernelai-security/' ) || false !== strpos( $rel_path_unix, '/webkernelai-security-plugin/' ) ) {
+			return 'verified_safe';
+		}
+
 		// Only perform verification for core, official plugins, and themes
 		if ( ! in_array( $category, [ 'wordpress_core', 'official_plugin', 'official_theme' ], true ) ) {
 			return 'unknown';

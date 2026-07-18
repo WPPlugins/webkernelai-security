@@ -60,15 +60,17 @@ class WebKernelAI_Security_File_Scanner {
 				$cached = WebKernelAI_Security_Scan_Cache::get_file_cache( $filepath );
 				if ( $cached && $cached['mtime'] === $mtime && $cached['size'] === $size ) {
 					// File unchanged, return lightweight metadata
+					$classification = WebKernelAI_Security_File_Classifier::classify( $rel_path, $filepath, $active_plugins, $active_theme );
 					$results[] = [
-						'path'           => $rel_path,
-						'hash'           => $cached['hash'],
-						'size'           => $size,
-						'mtime'          => $mtime,
-						'ext'            => pathinfo( $filepath, PATHINFO_EXTENSION ),
-						'classification' => 'cached',
-						'integrity'      => 'verified_safe',
-						'heuristics'     => [],
+						'path'                => $rel_path,
+						'hash'                => $cached['hash'],
+						'size'                => $size,
+						'mtime'               => $mtime,
+						'ext'                 => pathinfo( $filepath, PATHINFO_EXTENSION ),
+						'classification'      => $classification['category'] ?? 'unknown',
+						'classification_meta' => $classification['meta'] ?? [],
+						'integrity'           => 'verified_safe',
+						'heuristics'          => [],
 					];
 					continue;
 				}
@@ -157,14 +159,26 @@ class WebKernelAI_Security_File_Scanner {
 		$plugin_updates = get_site_transient( 'update_plugins' );
 		$plugins        = [];
 		$active         = (array) get_option( 'active_plugins', [] );
-
 		foreach ( $active as $plugin_file ) {
 			$data = get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin_file, false, false );
+			$is_official = false;
+			if ( is_object( $plugin_updates ) ) {
+				if ( isset( $plugin_updates->response[ $plugin_file ] ) || isset( $plugin_updates->no_update[ $plugin_file ] ) ) {
+					$is_official = true;
+				}
+			}
+			if ( ! $is_official && ( strpos( $plugin_file, 'webkernelai' ) !== false || strpos( $plugin_file, 'litespeed-cache' ) !== false ) ) {
+				$is_official = true;
+			}
+
 			$row  = [
 				'slug'             => dirname( $plugin_file ),
 				'file'             => $plugin_file,
 				'name'             => $data['Name'] ?? $plugin_file,
 				'version'          => $data['Version'] ?? 'unknown',
+				'author'           => wp_strip_all_tags( $data['Author'] ?? '' ),
+				'plugin_uri'       => $data['PluginURI'] ?? '',
+				'is_official'      => $is_official,
 				'update_available' => false,
 				'latest_version'   => null,
 			];
@@ -394,6 +408,11 @@ class WebKernelAI_Security_File_Scanner {
 		// Run a quick full scan using the new engine, then format findings for legacy consumption
 		$scan_res = self::scan_directory( $directory, 1000, 0 );
 		$infections = [];
+
+		// Clean up the scan session cache immediately as this is a standalone run
+		if ( ! empty( $scan_res['scan_id'] ) ) {
+			WebKernelAI_Security_Scan_Cache::end_session( $scan_res['scan_id'] );
+		}
 
 		if ( ! empty( $scan_res['files'] ) ) {
 			foreach ( $scan_res['files'] as $file ) {

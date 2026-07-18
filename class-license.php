@@ -139,7 +139,7 @@ class WebKernelAI_Security_License {
 		}
 
 		// --- Ed25519 signature verification ----------------------------------
-		$public_key_hex = WebKernelAI_Security_Options::CONTROL_PLANE_PUBLIC_KEY;
+		$public_key_hex = get_option( WebKernelAI_Security_Options::CONTROL_PLANE_PUBLIC_KEY, '' );
 
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- hex2bin returns false on invalid input; we handle the error below.
 		$public_key = @hex2bin( $public_key_hex );
@@ -213,6 +213,7 @@ class WebKernelAI_Security_License {
 		if ( is_wp_error( $verification ) ) {
 			WebKernelAI_Security_DB::log_event(
 				'license_apply_failed',
+				'warning',
 				array(
 					'error_code'    => $verification->get_error_code(),
 					'error_message' => $verification->get_error_message(),
@@ -236,6 +237,7 @@ class WebKernelAI_Security_License {
 
 		WebKernelAI_Security_DB::log_event(
 			'license_applied',
+			'info',
 			array(
 				'tier'       => $package['tier'],
 				'features'   => $package['features'],

@@ -34,6 +34,8 @@ $webkernelai_security_prefixed_option_keys = [
 	'webkernelai_security_advanced_security_config',
 	'webkernelai_security_advanced_security_history',
 	'webkernelai_security_options_migrated',
+	'wka_seo_redirects',
+	'wka_seo_schemas',
 ];
 
 foreach ( array_merge( $webkernelai_security_legacy_option_keys, $webkernelai_security_prefixed_option_keys ) as $webkernelai_security_option_key ) {
