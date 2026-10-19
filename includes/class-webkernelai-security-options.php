@@ -27,6 +27,8 @@ final class WebKernelAI_Security_Options {
 	public const HMAC_SECRET_FINGERPRINT   = 'webkernelai_security_hmac_fingerprint';
 	/** Ed25519 public key hex — used to verify signed policy packages. */
 	public const CONTROL_PLANE_PUBLIC_KEY  = 'webkernelai_security_control_plane_public_key';
+	/** Control plane API base URL for telemetry beacon and sync. */
+	public const CONTROL_PLANE_URL         = 'webkernelai_security_control_plane_url';
 
 	// ── Registration & Pairing ────────────────────────────────────────────────
 	/** 'unregistered' | 'pending' | 'active' | 'rotated' | 'revoked' */

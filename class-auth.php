@@ -507,7 +507,7 @@ class WebKernelAI_Security_Auth {
 			return $result;
 		}
 
-		if ( in_array( $route, [ '/webkernelai/v1/csp-report', '/webkernelai/v1/pair/challenge', '/webkernelai/v1/pair', '/webkernelai/v1/debug-auth', '/webkernelai/v1/debug-crypto', '/webkernelai/v1/debug-log', '/webkernelai/v1/debug-files' ], true ) ) {
+		if ( in_array( $route, [ '/webkernelai/v1/csp-report', '/webkernelai/v1/pair/challenge', '/webkernelai/v1/pair', '/webkernelai/v1/revoke' ], true ) ) {
 			return $result;
 		}
 

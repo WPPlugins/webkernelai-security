@@ -412,16 +412,33 @@ class WebKernelAI_Security_Identity {
 	 * @return bool True if valid and consumed, false if invalid or expired.
 	 */
 	public static function consume_pairing_code( string $provided_code ): bool {
+		// Rate limit brute-force attempts on pairing codes (max 5 failed attempts per IP per 15 minutes).
+		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : 'unknown';
+		$rate_key = 'wk_pair_fails_' . md5( $ip );
+		$failed_attempts = (int) get_transient( $rate_key );
+
+		if ( $failed_attempts >= 5 ) {
+			return false;
+		}
+
 		$stored = (string) get_option( 'webkernelai_security_pairing_code', '' );
 		$expiry = (int) get_option( 'webkernelai_security_pairing_code_expires', 0 );
 		if ( '' === $stored || '' === $provided_code || time() > $expiry ) {
 			delete_option( 'webkernelai_security_pairing_code' );
 			delete_option( 'webkernelai_security_pairing_code_expires' );
+			set_transient( $rate_key, $failed_attempts + 1, 900 );
 			return false;
 		}
 		$valid = hash_equals( $stored, $provided_code );
 		delete_option( 'webkernelai_security_pairing_code' );
 		delete_option( 'webkernelai_security_pairing_code_expires' );
+
+		if ( ! $valid ) {
+			set_transient( $rate_key, $failed_attempts + 1, 900 );
+		} else {
+			delete_transient( $rate_key );
+		}
+
 		return $valid;
 	}
 

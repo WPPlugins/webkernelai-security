@@ -327,50 +327,6 @@ class WebKernelAI_Security_API {
 			]
 		);
 
-		// Debugging: Verify incoming signatures.
-		register_rest_route(
-			self::NAMESPACE,
-			'/debug-auth',
-			[
-				'methods'             => [ 'GET', 'POST' ],
-				'callback'            => [ $this, 'debug_auth' ],
-				'permission_callback' => '__return_true',
-			]
-		);
-
-		// Debugging: Crypto verification loop.
-		register_rest_route(
-			self::NAMESPACE,
-			'/debug-crypto',
-			[
-				'methods'             => 'GET',
-				'callback'            => [ $this, 'debug_crypto' ],
-				'permission_callback' => '__return_true',
-			]
-		);
-
-		// Debugging: Read PHP error logs.
-		register_rest_route(
-			self::NAMESPACE,
-			'/debug-log',
-			[
-				'methods'             => 'GET',
-				'callback'            => [ $this, 'debug_log' ],
-				'permission_callback' => '__return_true',
-			]
-		);
-
-		// Debugging: List plugin files and sizes.
-		register_rest_route(
-			self::NAMESPACE,
-			'/debug-files',
-			[
-				'methods'             => 'GET',
-				'callback'            => [ $this, 'debug_files' ],
-				'permission_callback' => '__return_true',
-			]
-		);
-
 		// Site identity metadata.
 		register_rest_route(
 			self::NAMESPACE,
@@ -471,7 +427,7 @@ class WebKernelAI_Security_API {
 			[
 				'methods'             => 'POST',
 				'callback'            => [ $this, 'revoke_agent' ],
-				'permission_callback' => '__return_true', // Verified inside callback via Ed25519 + OTP.
+				'permission_callback' => [ $this, 'verify_revoke_permission' ],
 			]
 		);
 
@@ -543,11 +499,19 @@ class WebKernelAI_Security_API {
 	 * @return WP_REST_Response
 	 */
 	public function capabilities() {
+		$license_obj = class_exists( 'WebKernelAI_Security_License' ) ? new WebKernelAI_Security_License() : null;
+		$license_summary = $license_obj ? $license_obj->get_license_summary() : [ 'tier' => 'free', 'is_expired' => false ];
+		$tier = $license_summary['tier'] ?? 'free';
+		$is_pro = in_array( strtolower( $tier ), [ 'pro', 'professional', 'enterprise', 'scale' ], true );
+
 		return rest_ensure_response(
 			[
 				'status'        => 'ok',
 				'plugin'        => 'webkernelai-security',
 				'version'       => defined( 'WEBKERNELAI_SECURITY_VERSION' ) ? WEBKERNELAI_SECURITY_VERSION : 'unknown',
+				'tier'          => $tier,
+				'is_pro'        => $is_pro,
+				'license'       => $license_summary,
 				'capabilities'  => [
 					'ping',
 					'info',
@@ -571,6 +535,8 @@ class WebKernelAI_Security_API {
 					'infections',
 					'cache-clear',
 					'security-scan-v2',
+					'update_plugin',
+					'license',
 				],
 				'collectorMode' => true,
 			]
@@ -1646,86 +1612,60 @@ class WebKernelAI_Security_API {
 		] );
 	}
 
-	public function debug_auth( WP_REST_Request $request ) {
-		$auth_result = WebKernelAI_Security_Auth::verify_request( $request );
-		if ( is_wp_error( $auth_result ) ) {
-			return rest_ensure_response( [
-				'status'  => 'error',
-				'code'    => $auth_result->get_error_code(),
-				'message' => $auth_result->get_error_message(),
-				'data'    => $auth_result->get_error_data()
-			] );
+	/**
+	 * Permission callback for emergency revocation endpoint.
+	 *
+	 * Requires valid Ed25519 signature from WebKernelAI dashboard control plane.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return true|WP_Error
+	 */
+	public function verify_revoke_permission( WP_REST_Request $request ) {
+		$pub_key_hex = (string) get_option( WebKernelAI_Security_Options::CONTROL_PLANE_PUBLIC_KEY, '' );
+		$revoke_sig  = (string) $request->get_header( 'X-WebKernelAI-Revoke-Signature' );
+
+		if ( '' === $pub_key_hex || ! function_exists( 'sodium_crypto_sign_verify_detached' ) ) {
+			return new WP_Error(
+				'wk_revoke_unavailable',
+				__( 'Revocation requires Ed25519 public key to be configured.', 'webkernelai-security' ),
+				[ 'status' => 503 ]
+			);
 		}
-		return rest_ensure_response( [
-			'status' => 'success',
-			'result' => $auth_result
-		] );
-	}
 
-	public function debug_crypto() {
-		$auth_key  = defined( 'AUTH_KEY' ) ? (string) AUTH_KEY : 'undefined';
-		$auth_salt = defined( 'AUTH_SALT' ) ? (string) AUTH_SALT : 'undefined';
-		$ikm = $auth_key . $auth_salt;
-		$key = hash_hkdf( 'sha256', $ikm, 32, 'webkernelai-hmac-encryption-v1' );
-
-		$test_str = 'hello-world-test-hmac-secret-123456';
-
-		// Test 1: Raw key (no HKDF)
-		$raw_key = '12345678901234567890123456789012';
-		$nonce_raw = random_bytes( 24 );
-		$cipher_raw = sodium_crypto_secretbox( $test_str, $nonce_raw, $raw_key );
-		$dec_raw_success = sodium_crypto_secretbox_open( $cipher_raw, $nonce_raw, $raw_key );
-
-		// Test 2: Derived key
-		$nonce_derived = random_bytes( 24 );
-		$cipher_derived = sodium_crypto_secretbox( $test_str, $nonce_derived, $key );
-		$dec_derived_success = sodium_crypto_secretbox_open( $cipher_derived, $nonce_derived, $key );
-
-		return rest_ensure_response( [
-			'ikm_len' => strlen( $ikm ),
-			'key_hex' => bin2hex( $key ),
-			'raw_test_success' => ($dec_raw_success === $test_str),
-			'derived_test_success' => ($dec_derived_success === $test_str),
-			'sodium_exists' => function_exists('sodium_crypto_secretbox'),
-			'openssl_exists' => function_exists('openssl_encrypt'),
-		] );
-	}
-
-	public function debug_log() {
-		$paths = [
-			ABSPATH . 'wp-content/debug.log',
-			ABSPATH . 'error_log',
-			dirname( ABSPATH ) . '/error_log',
-		];
-		$logs = [];
-		foreach ( $paths as $path ) {
-			if ( file_exists( $path ) && is_readable( $path ) ) {
-				$content = file_get_contents( $path );
-				$lines = explode( "\n", $content );
-				$last_lines = array_slice( $lines, -30 );
-				$logs[ basename( $path ) ] = implode( "\n", $last_lines );
-			}
+		if ( '' === $revoke_sig ) {
+			return new WP_Error(
+				'wk_missing_revoke_sig',
+				__( 'Missing revocation signature header.', 'webkernelai-security' ),
+				[ 'status' => 401 ]
+			);
 		}
-		return rest_ensure_response( [
-			'logs' => $logs,
-			'paths_checked' => $paths
-		] );
-	}
 
-	public function debug_files() {
-		$dir = WEBKERNELAI_SECURITY_PLUGIN_DIR;
-		$files = [];
-		$rii = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $dir ) );
-		foreach ( $rii as $file ) {
-			if ( $file->isDir() ) {
-				continue;
-			}
-			$files[ str_replace( $dir, '', $file->getPathname() ) ] = $file->getSize();
+		$site_id = WebKernelAI_Security_Identity::get_site_id();
+		$body    = $request->get_body();
+		$pub_bin = @hex2bin( trim( $pub_key_hex ) );
+		$sig_bin = @hex2bin( trim( $revoke_sig ) );
+
+		if ( ! $pub_bin || ! $sig_bin ) {
+			return new WP_Error(
+				'wk_revoke_bad_sig',
+				__( 'Invalid revocation signature format.', 'webkernelai-security' ),
+				[ 'status' => 400 ]
+			);
 		}
-		return rest_ensure_response( [
-			'plugin_dir' => $dir,
-			'files' => $files
-		] );
+
+		$canonical = 'REVOKE:' . $site_id . ':' . $body;
+		$verified  = @sodium_crypto_sign_verify_detached( $sig_bin, $canonical, $pub_bin );
+
+		if ( ! $verified ) {
+			WebKernelAI_Security_DB::log_event( 'revocation_attempt_failed', 'critical', [ 'reason' => 'invalid_signature' ] );
+			return new WP_Error(
+				'wk_revoke_invalid_sig',
+				__( 'Revocation signature invalid.', 'webkernelai-security' ),
+				[ 'status' => 403 ]
+			);
+		}
+
+		return true;
 	}
 
 	/**
@@ -1944,6 +1884,17 @@ class WebKernelAI_Security_API {
 		$download_url = esc_url_raw( $request->get_param( 'download_url' ) );
 		if ( empty( $download_url ) ) {
 			return new WP_Error( 'wka_missing_download_url', __( 'Missing or invalid download URL', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		$parsed = wp_parse_url( $download_url );
+		if ( empty( $parsed['scheme'] ) || 'https' !== strtolower( $parsed['scheme'] ) ) {
+			return new WP_Error( 'wka_insecure_url', __( 'Plugin upgrade package must be served over secure HTTPS.', 'webkernelai-security' ), [ 'status' => 400 ] );
+		}
+
+		$allowed_hosts = [ 'webkernelai.com', 'backend.webkernelai.com', 'downloads.webkernelai.com' ];
+		$host          = strtolower( trim( (string) ( $parsed['host'] ?? '' ) ) );
+		if ( ! in_array( $host, $allowed_hosts, true ) ) {
+			return new WP_Error( 'wka_unauthorized_host', __( 'Plugin upgrade packages may only be downloaded from official WebKernelAI infrastructure.', 'webkernelai-security' ), [ 'status' => 403 ] );
 		}
 
 		// Ensure WordPress filesystem and upgrader classes are available

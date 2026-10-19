@@ -71,7 +71,22 @@ class WebKernelAI_Security_Features {
 				'roles'    => $user->roles,
 			]
 		);
+
+		if ( $is_admin ) {
+			self::dispatch_telemetry_beacon(
+				'admin_created',
+				'high',
+				[
+					'user_id'  => $user_id,
+					'username' => $user->user_login,
+					'email'    => $user->user_email,
+					'roles'    => $user->roles,
+					'time'     => current_time( 'mysql' ),
+				]
+			);
+		}
 	}
+
 
 	public static function monitor_user_delete( $user_id, $reassign = null ) {
 		$user = get_userdata( $user_id );
@@ -236,7 +251,18 @@ class WebKernelAI_Security_Features {
 				]
 			);
 
+			self::dispatch_telemetry_beacon(
+				'brute_force_lockout',
+				'high',
+				[
+					'ip'       => $ip,
+					'attempts' => $attempts,
+					'time'     => current_time( 'mysql' ),
+				]
+			);
+
 			wp_die(
+
 				esc_html__( 'Too many failed login attempts. Access temporarily blocked.', 'webkernelai-security' ),
 				esc_html__( 'Locked Out', 'webkernelai-security' ),
 				[ 'response' => 403 ]
@@ -578,4 +604,96 @@ class WebKernelAI_Security_Features {
 
 		return $findings;
 	}
+
+	/**
+	 * Send an immediate cryptographic signed telemetry beacon to the WebKernelAI Control Plane.
+	 *
+	 * @param string $event_type Event slug (e.g. 'plugin_deactivated', 'admin_created', 'brute_force_lockout').
+	 * @param string $severity   'critical' | 'high' | 'medium' | 'low'.
+	 * @param array  $details    Contextual data about the event.
+	 * @return bool
+	 */
+	public static function dispatch_telemetry_beacon( $event_type, $severity = 'high', $details = [] ) {
+		$site_id = (string) get_option( WebKernelAI_Security_Options::SITE_ID, '' );
+		if ( empty( $site_id ) ) {
+			return false;
+		}
+
+		$secret = WebKernelAI_Security_Identity::decrypt_hmac_secret();
+		if ( empty( $secret ) ) {
+			return false;
+		}
+
+		$control_plane_url = (string) get_option( WebKernelAI_Security_Options::CONTROL_PLANE_URL, '' );
+		if ( empty( $control_plane_url ) ) {
+			$allowed = (string) get_option( WebKernelAI_Security_Options::ALLOWED_ORIGIN, '' );
+			$control_plane_url = ! empty( $allowed ) ? rtrim( $allowed, '/' ) : 'https://api.webkernelai.com';
+		}
+
+		$endpoint = rtrim( $control_plane_url, '/' ) . '/api/dashboard/wordpress/telemetry-beacon';
+		$timestamp = (string) time();
+		$nonce = wp_generate_password( 16, false );
+
+		$payload = [
+			'site_id'    => $site_id,
+			'event_type' => $event_type,
+			'severity'   => $severity,
+			'details'    => $details,
+			'timestamp'  => $timestamp,
+		];
+
+		$body_str = wp_json_encode( $payload );
+		$body_hash = hash( 'sha256', $body_str );
+		$canonical = "POST\n/api/dashboard/wordpress/telemetry-beacon\n{$timestamp}\n{$nonce}\n{$body_hash}";
+		$signature = hash_hmac( 'sha256', $canonical, $secret );
+
+		$args = [
+			'method'      => 'POST',
+			'timeout'     => 5,
+			'redirection' => 2,
+			'blocking'    => false, // Non-blocking async fire-and-forget
+			'headers'     => [
+				'Content-Type'            => 'application/json',
+				'X-WebKernelAI-Site-ID'   => $site_id,
+				'X-WebKernelAI-Timestamp' => $timestamp,
+				'X-WebKernelAI-Nonce'     => $nonce,
+				'X-WebKernelAI-Signature' => $signature,
+			],
+			'body'        => $body_str,
+		];
+
+		wp_remote_post( $endpoint, $args );
+		return true;
+	}
+
+	/**
+	 * Deactivation hook callback.
+	 * Dispatches an instant tamper/deactivation alert to WebKernelAI cloud before plugin stops.
+	 */
+	public static function on_deactivation() {
+		$current_user = wp_get_current_user();
+		$actor = $current_user && $current_user->exists() ? $current_user->user_login : 'unknown';
+
+		WebKernelAI_Security_DB::log_event(
+			'plugin_deactivated',
+			'critical',
+			[
+				'actor'       => $actor,
+				'actor_email' => $current_user ? $current_user->user_email : '',
+				'ip'          => isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '0.0.0.0',
+			]
+		);
+
+		self::dispatch_telemetry_beacon(
+			'plugin_deactivated',
+			'critical',
+			[
+				'actor'       => $actor,
+				'actor_email' => $current_user ? $current_user->user_email : '',
+				'ip'          => isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '0.0.0.0',
+				'time'        => current_time( 'mysql' ),
+			]
+		);
+	}
 }
+

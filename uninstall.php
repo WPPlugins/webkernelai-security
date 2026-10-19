@@ -9,7 +9,29 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
+// Dispatch telemetry beacon before purging local credentials
+$webkernelai_site_id = (string) get_option( 'webkernelai_security_site_id', '' );
+$webkernelai_origin = (string) get_option( 'webkernelai_security_allowed_origin', 'https://api.webkernelai.com' );
+if ( ! empty( $webkernelai_site_id ) && function_exists( 'wp_remote_post' ) ) {
+	wp_remote_post(
+		rtrim( $webkernelai_origin, '/' ) . '/api/dashboard/wordpress/telemetry-beacon',
+		[
+			'method'   => 'POST',
+			'timeout'  => 3,
+			'blocking' => false,
+			'headers'  => [ 'Content-Type' => 'application/json' ],
+			'body'     => wp_json_encode( [
+				'site_id'    => $webkernelai_site_id,
+				'event_type' => 'plugin_uninstalled',
+				'severity'   => 'critical',
+				'details'    => [ 'action' => 'uninstall_cleanup', 'time' => current_time( 'mysql' ) ],
+			] ),
+		]
+	);
+}
+
 $webkernelai_security_legacy_option_keys = [
+
 	'webkernelai_site_token',
 	'wk_override_enabled',
 	'wk_control_config',

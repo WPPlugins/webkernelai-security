@@ -3,7 +3,7 @@
  * Plugin Name:       WebKernelAI Security
  * Plugin URI:        https://webkernelai.com/wordpress-security
  * Description:       A highly secure dashboard connector that lets you manage, audit, and harden your WordPress site from the WebKernelAI dashboard. All requests are signed with HMAC-SHA256 + Ed25519 cryptography — zero risk of token hijacking or unauthorised access.
- * Version:           1.0.5
+ * Version:           1.0.6
  * Requires at least: 6.2
  * Tested up to:     7.1
  * Requires PHP:      7.4
@@ -21,7 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-define( 'WEBKERNELAI_SECURITY_VERSION', '1.0.5' );
+define( 'WEBKERNELAI_SECURITY_VERSION', '1.0.6' );
 define( 'WEBKERNELAI_SECURITY_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WEBKERNELAI_SECURITY_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
@@ -71,14 +71,41 @@ class WebKernelAI_Security {
 		add_action( 'admin_init', [ $this, 'maybe_upgrade_schema' ] );
 		add_action( 'admin_notices', [ 'WebKernelAI_Security_Policy', 'maybe_show_soft_expiry_notice' ] );
 		add_action( 'wp_dashboard_setup', [ $this, 'add_dashboard_widgets' ] );
+		add_filter( 'plugin_row_meta', [ $this, 'filter_plugin_row_meta' ], 10, 2 );
+		add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), [ $this, 'filter_plugin_action_links' ] );
 		$this->bootstrap_seo_engine();
 		WebKernelAI_Security_Features::init();
 		WebKernelAI_Security_WAF::init();
+		register_deactivation_hook( __FILE__, [ 'WebKernelAI_Security_Features', 'on_deactivation' ] );
 	}
+
 
 	public function register_routes() {
 		$api = new WebKernelAI_Security_API();
 		$api->register_routes();
+	}
+
+	public function filter_plugin_action_links( $links ) {
+		$settings_url = admin_url( 'options-general.php?page=webkernelai-security' );
+		$custom_links = [
+			'<a href="' . esc_url( $settings_url ) . '" style="font-weight:700;">' . esc_html__( 'Settings', 'webkernelai-security' ) . '</a>',
+		];
+		return array_merge( $custom_links, $links );
+	}
+
+	public function filter_plugin_row_meta( $links, $file ) {
+		if ( plugin_basename( __FILE__ ) === $file ) {
+			$license_obj = new WebKernelAI_Security_License();
+			$tier        = $license_obj->get_active_tier();
+			$is_pro      = in_array( strtolower( $tier ), [ 'pro', 'professional', 'enterprise', 'scale' ], true );
+
+			if ( $is_pro ) {
+				$links[] = '<span style="background:linear-gradient(135deg, #7c3aed, #4f46e5); color:#fff; font-weight:800; font-size:10px; padding:2px 8px; border-radius:9999px; text-transform:uppercase; letter-spacing:0.5px; box-shadow:0 1px 2px rgba(124,58,237,0.3); display:inline-flex; align-items:center; gap:4px;">✨ ' . esc_html( ucfirst( $tier ) ) . ' Edition Active</span>';
+			} else {
+				$links[] = '<span style="background:#f1f5f9; color:#475569; font-weight:700; font-size:10px; padding:2px 7px; border-radius:9999px; border:1px solid #cbd5e1; display:inline-flex; align-items:center; gap:3px;">⚡ Free Edition</span>';
+			}
+		}
+		return $links;
 	}
 
 	public function add_dashboard_widgets() {
@@ -91,14 +118,32 @@ class WebKernelAI_Security {
 
 	public function render_dashboard_widget() {
 		$settings_url = admin_url( 'options-general.php?page=webkernelai-security' );
+		$license_obj  = new WebKernelAI_Security_License();
+		$tier         = $license_obj->get_active_tier();
+		$is_pro       = in_array( strtolower( $tier ), [ 'pro', 'professional', 'enterprise', 'scale' ], true );
 		?>
 		<div style="padding: 10px 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-			<div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
-				<img src="<?php echo esc_url( WEBKERNELAI_SECURITY_PLUGIN_URL . 'assets/logo.png' ); ?>" style="width: 24px; height: 24px; object-fit: contain; flex-shrink: 0;" alt="WebKernelAI Logo">
-				<span style="font-weight: 800; font-size: 14px; color: #1e293b;">WebKernelAI Cloud Protection Shield is Active</span>
+			<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+				<div style="display: flex; align-items: center; gap: 10px;">
+					<img src="<?php echo esc_url( WEBKERNELAI_SECURITY_PLUGIN_URL . 'assets/logo.png' ); ?>" style="width: 24px; height: 24px; object-fit: contain; flex-shrink: 0;" alt="WebKernelAI Logo">
+					<span style="font-weight: 800; font-size: 14px; color: #1e293b;">WebKernelAI Cloud Protection Shield</span>
+				</div>
+				<?php if ( $is_pro ) : ?>
+					<span style="background: linear-gradient(135deg, #7c3aed, #4f46e5); color:#fff; font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 9999px; display:inline-flex; align-items:center; gap:4px; box-shadow: 0 1px 3px rgba(124,58,237,0.3);">
+						✨ <?php echo esc_html( strtoupper( $tier ) ); ?> ACTIVE
+					</span>
+				<?php else : ?>
+					<span style="background: #f1f5f9; color:#475569; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 9999px; border:1px solid #cbd5e1;">
+						STANDARD (FREE)
+					</span>
+				<?php endif; ?>
 			</div>
 			<p style="color: #64748b; font-size: 12px; line-height: 1.5; margin: 0 0 16px 0;">
-				Your site is armed with cryptographic API request keys, Web Application Firewall (WAF) rule sets, dynamic schema injection engines, and sitemap managers. Ensure you configure and push security policies from the central WebKernelAI dashboard to defend your site before any attack.
+				<?php if ( $is_pro ) : ?>
+					Enterprise zero-trust shielding, deep file malware defense, HMAC-SHA256 API verification, and programmatic SEO controls are active.
+				<?php else : ?>
+					Standard security integration, cryptographic verification, and programmatic SEO controls are active. Upgrade to Pro from WebKernelAI dashboard for automated malware defense.
+				<?php endif; ?>
 			</p>
 			<a href="<?php echo esc_url( $settings_url ); ?>" class="button button-primary" style="background: #4f46e5; border-color: #4f46e5; font-weight: 700; border-radius: 6px; box-shadow: 0 1px 2px rgba(79, 70, 229, 0.15);">
 				Configure Core Settings
@@ -108,9 +153,14 @@ class WebKernelAI_Security {
 	}
 
 	public function add_admin_menu() {
+		$license_obj = new WebKernelAI_Security_License();
+		$tier        = $license_obj->get_active_tier();
+		$is_pro      = in_array( strtolower( $tier ), [ 'pro', 'professional', 'enterprise', 'scale' ], true );
+		$menu_title  = $is_pro ? 'WebKernelAI Pro' : 'WebKernelAI Security';
+
 		add_options_page(
 			__( 'WebKernelAI Security', 'webkernelai-security' ),
-			__( 'WebKernelAI Security', 'webkernelai-security' ),
+			$menu_title,
 			'manage_options',
 			'webkernelai-security',
 			[ $this, 'render_settings_page' ]
@@ -183,10 +233,14 @@ class WebKernelAI_Security {
 			return;
 		}
 
-		$identity  = WebKernelAI_Security_Identity::get_identity_summary();
-		$site_url  = get_site_url();
-		$api_ep    = $site_url . '/wp-json/webkernelai/v1/';
-		$token     = get_option( WebKernelAI_Security_Options::SITE_TOKEN, '' );
+		$identity    = WebKernelAI_Security_Identity::get_identity_summary();
+		$site_url    = get_site_url();
+		$api_ep      = $site_url . '/wp-json/webkernelai/v1/';
+		$token       = get_option( WebKernelAI_Security_Options::SITE_TOKEN, '' );
+		$license_obj = new WebKernelAI_Security_License();
+		$tier        = $license_obj->get_active_tier();
+		$is_pro      = in_array( strtolower( $tier ), [ 'pro', 'professional', 'enterprise', 'scale' ], true );
+		$expiry      = $license_obj->get_expiry();
 
 		$pairing = '';
 		$last_code = get_option( 'webkernelai_security_last_pairing_code', '' );
@@ -262,8 +316,25 @@ class WebKernelAI_Security {
 				<div style="display:flex;align-items:center;gap:20px;">
 					<img src="<?php echo esc_url( WEBKERNELAI_SECURITY_PLUGIN_URL . 'assets/logo.png' ); ?>" style="width:48px;height:48px;object-fit:contain;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:6px;" alt="WebKernelAI Logo">
 					<div>
-						<h1 class="wka-header-title">WebKernelAI Protection</h1>
-						<p class="wka-header-desc">Zero-trust cloud security integration and programmatic SEO controls for high-performance websites.</p>
+						<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+							<h1 class="wka-header-title">WebKernelAI Protection</h1>
+							<?php if ( $is_pro ) : ?>
+								<span style="background: linear-gradient(135deg, #7c3aed, #4f46e5); color:#fff; font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 9999px; display:inline-flex; align-items:center; gap:4px; box-shadow: 0 2px 4px rgba(124,58,237,0.3); text-transform:uppercase;">
+									✨ <?php echo esc_html( $tier ); ?> Active
+								</span>
+							<?php else : ?>
+								<span style="background: #f1f5f9; color:#475569; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 9999px; border:1px solid #cbd5e1;">
+									⚡ Free Edition
+								</span>
+							<?php endif; ?>
+						</div>
+						<p class="wka-header-desc">
+							<?php if ( $is_pro ) : ?>
+								Enterprise-tier zero-trust cloud security integration and programmatic SEO controls. Licensed site verified with active cryptographic authorization.
+							<?php else : ?>
+								Zero-trust cloud security integration and programmatic SEO controls for high-performance websites.
+							<?php endif; ?>
+						</p>
 					</div>
 				</div>
 				<div class="wka-status-badge" style="background:<?php echo esc_attr( $status_info['bg'] ); ?>; border-color:<?php echo esc_attr( $status_info['border'] ); ?>; color:<?php echo esc_attr( $status_info['color'] ); ?>;">
@@ -409,6 +480,22 @@ class WebKernelAI_Security {
 				<div class="wka-card">
 					<h2 class="wka-card-title">💡 System Architecture</h2>
 					<ul class="wka-feature-list">
+						<li class="wka-feature-item">
+							<span class="wka-feature-icon"><?php echo $is_pro ? '👑' : '🛡️'; ?></span>
+							<div>
+								<h4 class="wka-feature-title">
+									<?php echo $is_pro ? 'WebKernelAI Pro Edition' : 'WebKernelAI Free Edition'; ?>
+								</h4>
+								<p class="wka-feature-desc">
+									Tier: <strong style="color:<?php echo $is_pro ? '#7c3aed' : '#2563eb'; ?>; text-transform:uppercase;"><?php echo esc_html( $tier ); ?></strong>
+									<?php if ( $is_pro && $expiry ) : ?>
+										<br><span style="font-size:11px;color:#64748b;">Expires: <?php echo esc_html( date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $expiry ) ); ?></span>
+									<?php elseif ( ! $is_pro ) : ?>
+										<br><span style="font-size:11px;color:#64748b;">Upgrade your plan in the WebKernelAI dashboard to activate Pro.</span>
+									<?php endif; ?>
+								</p>
+							</div>
+						</li>
 						<li class="wka-feature-item"><span class="wka-feature-icon">🛡️</span><div><h4 class="wka-feature-title">Cloud WAF Protection</h4><p class="wka-feature-desc">Blocks SQL injections, XSS, path traversal, and malicious core scanners instantly.</p></div></li>
 						<li class="wka-feature-item"><span class="wka-feature-icon">🔐</span><div><h4 class="wka-feature-title">Cryptographic Identity</h4><p class="wka-feature-desc">HKDF key derivation, HMAC-SHA256 signed requests, and Ed25519 policy validation.</p></div></li>
 						<li class="wka-feature-item"><span class="wka-feature-icon">📋</span><div><h4 class="wka-feature-title">Signed Policies</h4><p class="wka-feature-desc">Configurations delivered as signed packages. Unsigned policies are always rejected.</p></div></li>

@@ -4,7 +4,7 @@ Tags: security, wordpress security, csp, malware scanner, technical seo
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.5
+Stable tag: 1.0.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Plugin URI: https://webkernelai.com/plugins/security/
@@ -265,6 +265,15 @@ Privacy Policy:
 https://webkernelai.com/privacy
 
 == Changelog ==
+
+= 1.0.6 =
+
+* Enterprise Zero-Trust Hardening: Completely removed all legacy and developer diagnostic endpoints (`/debug-auth`, `/debug-crypto`, `/debug-log`, `/debug-files`).
+* Eradicated debug whitelist bypasses from namespace route guard.
+* Added strict HTTPS and domain-pinning to remote plugin self-updater (`POST /webkernelai/v1/plugin/update`) — packages only accepted from verified `webkernelai.com` infrastructure.
+* Added brute-force protection and IP rate limiting to site pairing code verification (locks out IPs after 5 failed attempts).
+* Hardened `/revoke` endpoint: elevated Ed25519 asymmetric signature checks directly into the REST route `permission_callback`.
+* Removed blind self-directory whitelist from file integrity scanner to ensure 100% cryptographic SHA-256 verification of all files.
 
 = 1.0.5 =
 
