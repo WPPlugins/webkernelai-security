@@ -59,7 +59,8 @@ class WebKernelAI_Security_SEO_Redirect {
 			if ( ! empty( $rule['is_regex'] ) ) {
 				// Ensure correct regex delimiters are present
 				$delimiter = '#';
-				$pattern   = $delimiter . $source_pat . $delimiter . 'i';
+				$escaped   = str_replace( $delimiter, '\\' . $delimiter, $source_pat );
+				$pattern   = $delimiter . $escaped . $delimiter . 'i';
 				
 				if ( @preg_match( $pattern, $path ) ) {
 					$match      = true;

@@ -58,6 +58,20 @@ $webkernelai_security_prefixed_option_keys = [
 	'webkernelai_security_options_migrated',
 	'wka_seo_redirects',
 	'wka_seo_schemas',
+	'webkernelai_security_site_id',
+	'webkernelai_security_hmac_secret_enc',
+	'webkernelai_security_hmac_secret_fingerprint',
+	'webkernelai_security_control_plane_public_key',
+	'webkernelai_security_registration_status',
+	'webkernelai_security_revocation_status',
+	'webkernelai_security_active_license',
+	'webkernelai_security_policy_current',
+	'webkernelai_security_policy_previous',
+	'webkernelai_security_heartbeat_last_sent',
+	'webkernelai_security_pairing_code',
+	'webkernelai_security_last_pairing_code',
+	'webkernelai_security_waf_rules',
+	'webkernelai_security_trust_badge_enabled',
 ];
 
 foreach ( array_merge( $webkernelai_security_legacy_option_keys, $webkernelai_security_prefixed_option_keys ) as $webkernelai_security_option_key ) {

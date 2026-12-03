@@ -666,6 +666,23 @@ class WebKernelAI_Security_API {
 			update_option( WebKernelAI_Security_Options::CONTROL_CONFIG, WebKernelAI_Security_Auth::sanitize_control_config( $config ) );
 		}
 
+		$trust_badge_enabled = $request->get_param( 'trust_badge_enabled' );
+		if ( null !== $trust_badge_enabled ) {
+			update_option( 'webkernelai_trust_badge_enabled', (bool) $trust_badge_enabled );
+		}
+		$trust_badge_theme = $request->get_param( 'trust_badge_theme' );
+		if ( null !== $trust_badge_theme ) {
+			update_option( 'webkernelai_trust_badge_theme', sanitize_text_field( $trust_badge_theme ) );
+		}
+		$trust_badge_variant = $request->get_param( 'trust_badge_variant' );
+		if ( null !== $trust_badge_variant ) {
+			update_option( 'webkernelai_trust_badge_variant', sanitize_text_field( $trust_badge_variant ) );
+		}
+		$trust_badge_position = $request->get_param( 'trust_badge_position' );
+		if ( null !== $trust_badge_position ) {
+			update_option( 'webkernelai_trust_badge_position', sanitize_text_field( $trust_badge_position ) );
+		}
+
 		return rest_ensure_response(
 			[
 				'status'   => 'saved',
@@ -1891,10 +1908,10 @@ class WebKernelAI_Security_API {
 			return new WP_Error( 'wka_insecure_url', __( 'Plugin upgrade package must be served over secure HTTPS.', 'webkernelai-security' ), [ 'status' => 400 ] );
 		}
 
-		$allowed_hosts = [ 'webkernelai.com', 'backend.webkernelai.com', 'downloads.webkernelai.com' ];
+		$allowed_hosts = [ 'webkernelai.com', 'backend.webkernelai.com', 'downloads.webkernelai.com', 'downloads.wordpress.org' ];
 		$host          = strtolower( trim( (string) ( $parsed['host'] ?? '' ) ) );
 		if ( ! in_array( $host, $allowed_hosts, true ) ) {
-			return new WP_Error( 'wka_unauthorized_host', __( 'Plugin upgrade packages may only be downloaded from official WebKernelAI infrastructure.', 'webkernelai-security' ), [ 'status' => 403 ] );
+			return new WP_Error( 'wka_unauthorized_host', __( 'Plugin upgrade packages may only be downloaded from official WebKernelAI or WordPress.org infrastructure.', 'webkernelai-security' ), [ 'status' => 403 ] );
 		}
 
 		// Ensure WordPress filesystem and upgrader classes are available

@@ -71,6 +71,13 @@ class WebKernelAI_Security_WAF {
 	 * Run the rule evaluation engine on the incoming HTTP request.
 	 */
 	public static function evaluate_request() {
+		// Connected-Only Gate: WAF is inactive until paired with WebKernelAI Dashboard and enabled
+		if ( ! class_exists( 'WebKernelAI_Security_Identity' ) || ! WebKernelAI_Security_Identity::is_connected() ) {
+			return;
+		}
+		if ( ! get_option( 'webkernelai_security_override_enabled', false ) ) {
+			return;
+		}
 		// Do not block REST API requests originating from WebKernelAI SaaS dashboard
 		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
 			$route = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
@@ -118,7 +125,7 @@ class WebKernelAI_Security_WAF {
 	private static function get_field_value( $field ) {
 		switch ( strtoupper( $field ) ) {
 			case 'REQUEST_URI':
-				return isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+				return isset( $_SERVER['REQUEST_URI'] ) ? urldecode( esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) ) : '';
 			case 'USER_AGENT':
 				return isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
 			case 'QUERY_STRING':

@@ -41,15 +41,17 @@ class WebKernelAI_Security_Auth {
 	 */
 	private static function get_trusted_api_hosts() {
 		$hosts = self::TRUSTED_API_HOSTS;
-		$hosts = array_merge(
-			$hosts,
-			[
-				'localhost',
-				'127.0.0.1',
-				'::1',
-				'[::1]',
-			]
-		);
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			$hosts = array_merge(
+				$hosts,
+				[
+					'localhost',
+					'127.0.0.1',
+					'::1',
+					'[::1]',
+				]
+			);
+		}
 
 		/**
 		 * Extra trusted dashboard/API hostnames for Origin/Referer checks (lowercase).
@@ -135,29 +137,29 @@ class WebKernelAI_Security_Auth {
 	 * @return string
 	 */
 	private static function get_request_ip() {
-		$keys = [
-			'HTTP_CF_CONNECTING_IP',
-			'HTTP_X_REAL_IP',
-			'HTTP_X_FORWARDED_FOR',
-			'REMOTE_ADDR',
-		];
+		$remote_addr = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$remote_ip   = filter_var( $remote_addr, FILTER_VALIDATE_IP ) ? $remote_addr : '';
 
-		foreach ( $keys as $key ) {
-			if ( empty( $_SERVER[ $key ] ) ) {
-				continue;
-			}
-			$value = sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) );
-			if ( 'HTTP_X_FORWARDED_FOR' === $key ) {
-				$parts = explode( ',', $value );
-				$value = trim( (string) ( $parts[0] ?? '' ) );
-			}
-			$ip = sanitize_text_field( $value );
-			if ( '' !== $ip ) {
-				return $ip;
+		// IND-002: Only trust forwarding headers when REMOTE_ADDR is an explicitly trusted proxy.
+		$trusted_proxies = (array) apply_filters( 'webkernelai_trusted_proxies', [] );
+		if ( '' !== $remote_ip && in_array( $remote_ip, $trusted_proxies, true ) ) {
+			$keys = [ 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR' ];
+			foreach ( $keys as $key ) {
+				if ( empty( $_SERVER[ $key ] ) ) {
+					continue;
+				}
+				$value = sanitize_text_field( wp_unslash( $_SERVER[ $key ] ) );
+				if ( 'HTTP_X_FORWARDED_FOR' === $key ) {
+					$parts = explode( ',', $value );
+					$value = trim( (string) ( $parts[0] ?? '' ) );
+				}
+				if ( filter_var( $value, FILTER_VALIDATE_IP ) ) {
+					return $value;
+				}
 			}
 		}
 
-		return 'unknown';
+		return '' !== $remote_ip ? $remote_ip : 'unknown';
 	}
 
 	/**
@@ -616,11 +618,6 @@ class WebKernelAI_Security_Auth {
 	 * @return true|WP_Error
 	 */
 	public static function verify_public_csp_report_access( WP_REST_Request $request ) {
-		$source_check = self::verify_trusted_webkernelai_source( $request );
-		if ( is_wp_error( $source_check ) ) {
-			return $source_check;
-		}
-
 		$config = self::get_advanced_security_config();
 		if ( empty( $config['enabled'] ) ) {
 			return true;

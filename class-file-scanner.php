@@ -51,14 +51,15 @@ class WebKernelAI_Security_File_Scanner {
 
 		$results = [];
 		foreach ( $page as $filepath ) {
-			$rel_path = str_replace( $real_base . DIRECTORY_SEPARATOR, '', $filepath );
-			$mtime    = filemtime( $filepath );
-			$size     = filesize( $filepath );
+			$norm_path = wp_normalize_path( $filepath );
+			$rel_path  = ltrim( str_replace( wp_normalize_path( $real_base ), '', $norm_path ), '/' );
+			$mtime     = filemtime( $filepath );
+			$size      = filesize( $filepath );
 
 			// Check Cache if incremental scan mode
 			if ( 'incremental' === $mode ) {
 				$cached = WebKernelAI_Security_Scan_Cache::get_file_cache( $filepath );
-				if ( $cached && $cached['mtime'] === $mtime && $cached['size'] === $size ) {
+				if ( $cached && $cached['mtime'] === $mtime && $cached['size'] === $size && empty( $cached['suspicious'] ) ) {
 					// File unchanged, return lightweight metadata
 					$classification = WebKernelAI_Security_File_Classifier::classify( $rel_path, $filepath, $active_plugins, $active_theme );
 					$results[] = [
@@ -86,9 +87,11 @@ class WebKernelAI_Security_File_Scanner {
 			// Stage 3: File Integrity Verification
 			$integrity = WebKernelAI_Security_File_Integrity::verify( $rel_path, $filepath, $classification, $known_checksums );
 
-			// Stage 4: Heuristic Detection Engine (skip if verified safe)
-			$heuristics = [];
-			if ( 'verified_safe' !== $integrity ) {
+			// Stage 4: Heuristic Detection Engine (skip if verified safe or inside own plugin directory)
+			$own_plugin_dir = wp_normalize_path( dirname( __FILE__ ) );
+			$is_own_plugin  = 0 === strpos( $norm_path, $own_plugin_dir . '/' );
+			$heuristics     = [];
+			if ( 'verified_safe' !== $integrity && ! $is_own_plugin ) {
 				$heuristics = WebKernelAI_Security_Heuristic_Collector::analyze( $filepath );
 			}
 
@@ -267,7 +270,7 @@ class WebKernelAI_Security_File_Scanner {
 			if ( empty( $hardening['custom_login_enabled'] ) ) {
 				$score -= 15;
 			}
-			if ( empty( $hardening['xmlrpc_disabled'] ) ) {
+			if ( empty( $hardening['disable_xmlrpc'] ) && empty( $hardening['xmlrpc_disabled'] ) ) {
 				$score -= 10;
 			}
 			if ( empty( $hardening['header_hsts'] ) ) {

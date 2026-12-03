@@ -316,16 +316,18 @@ class WebKernelAI_Security_Policy {
 	 */
 	public static function rollback( string $to = 'previous' ) {
 		if ( 'factory' === $to ) {
-			$target = array(
+			$factory_json = wp_json_encode( self::factory_defaults() );
+			$hmac_secret  = WebKernelAI_Security_Identity::decrypt_hmac_secret();
+			$target       = array(
 				'policy_version'  => 'factory-default',
 				'issued_at'       => time(),
 				'soft_expires_at' => 0,
 				'hard_expires_at' => 0,
 				'target_site_id'  => WebKernelAI_Security_Identity::get_site_id(),
 				'payload'         => self::factory_defaults(),
-				'payload_json'    => wp_json_encode( self::factory_defaults() ),
-				'checksum'        => hash( 'sha256', wp_json_encode( self::factory_defaults() ) ),
-				'integrity_mac'   => '',
+				'payload_json'    => $factory_json,
+				'checksum'        => hash( 'sha256', $factory_json ),
+				'integrity_mac'   => $hmac_secret ? hash_hmac( 'sha256', $factory_json, $hmac_secret ) : '',
 				'applied_at'      => current_time( 'c' ),
 			);
 		} else {
@@ -359,6 +361,9 @@ class WebKernelAI_Security_Policy {
 	 * @return void
 	 */
 	public static function maybe_show_soft_expiry_notice(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
 		$record = get_option( WebKernelAI_Security_Options::POLICY_CURRENT, null );
 		if ( ! is_array( $record ) ) {
 			return;

@@ -2,9 +2,9 @@
 Contributors: aamirsahil
 Tags: security, wordpress security, csp, malware scanner, technical seo
 Requires at least: 6.2
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.6
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Plugin URI: https://webkernelai.com/plugins/security/
@@ -265,6 +265,15 @@ Privacy Policy:
 https://webkernelai.com/privacy
 
 == Changelog ==
+
+= 1.2.0 =
+
+* Enforced active WebKernelAI Dashboard connection gate on WAF and Request Telemetry modules.
+* Added Module Status matrix (Active / Inactive / Not Connected) to the WordPress Admin plugin page.
+* Fixed Request Telemetry option keys, brute-force hook priority, XML-RPC security score key, and Windows path normalization in the file scanner.
+* Hardened login URL bypass cookie (HMAC-signed), core file restoration path containment, database integrity SQL queries, proxy header IP resolution, and SSL verification.
+* Excluded the plugin's own directory from heuristic self-flagging during malware scans and replaced per-file `wp_options` scan cache with a bounded transient.
+* Completed v2.0 options cleanup in `uninstall.php` and removed the edition row badge.
 
 = 1.0.6 =
 

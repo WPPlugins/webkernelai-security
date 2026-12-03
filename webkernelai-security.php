@@ -3,9 +3,8 @@
  * Plugin Name:       WebKernelAI Security
  * Plugin URI:        https://webkernelai.com/wordpress-security
  * Description:       A highly secure dashboard connector that lets you manage, audit, and harden your WordPress site from the WebKernelAI dashboard. All requests are signed with HMAC-SHA256 + Ed25519 cryptography — zero risk of token hijacking or unauthorised access.
- * Version:           1.0.6
+ * Version:           1.2.0
  * Requires at least: 6.2
- * Tested up to:     7.1
  * Requires PHP:      7.4
  * Author:            WebKernelAI
  * Author URI:        https://webkernelai.com
@@ -21,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-define( 'WEBKERNELAI_SECURITY_VERSION', '1.0.6' );
+define( 'WEBKERNELAI_SECURITY_VERSION', '1.2.0' );
 define( 'WEBKERNELAI_SECURITY_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WEBKERNELAI_SECURITY_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
@@ -46,6 +45,8 @@ require_once WEBKERNELAI_SECURITY_PLUGIN_DIR . 'seo/class-webkernelai-security-s
 require_once WEBKERNELAI_SECURITY_PLUGIN_DIR . 'seo/class-webkernelai-security-seo-schema.php';
 require_once WEBKERNELAI_SECURITY_PLUGIN_DIR . 'includes/class-webkernelai-security-features.php';
 require_once WEBKERNELAI_SECURITY_PLUGIN_DIR . 'includes/class-webkernelai-security-waf.php';
+require_once WEBKERNELAI_SECURITY_PLUGIN_DIR . 'includes/class-webkernelai-request-telemetry.php';
+require_once WEBKERNELAI_SECURITY_PLUGIN_DIR . 'includes/class-webkernelai-trust-badge.php';
 
 /**
  * Main plugin class.
@@ -63,6 +64,7 @@ class WebKernelAI_Security {
 
 	private function __construct() {
 		WebKernelAI_Security_Identity::bootstrap();
+		WebKernelAI_Trust_Badge::init();
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
 		add_filter( 'rest_authentication_errors', [ 'WebKernelAI_Security_Auth', 'maybe_bypass_rest_restrictions' ], 1000 );
 		add_filter( 'rest_pre_dispatch', [ 'WebKernelAI_Security_Auth', 'guard_namespace_before_dispatch' ], 1, 3 );
@@ -71,7 +73,6 @@ class WebKernelAI_Security {
 		add_action( 'admin_init', [ $this, 'maybe_upgrade_schema' ] );
 		add_action( 'admin_notices', [ 'WebKernelAI_Security_Policy', 'maybe_show_soft_expiry_notice' ] );
 		add_action( 'wp_dashboard_setup', [ $this, 'add_dashboard_widgets' ] );
-		add_filter( 'plugin_row_meta', [ $this, 'filter_plugin_row_meta' ], 10, 2 );
 		add_filter( 'plugin_action_links_' . plugin_basename( __FILE__ ), [ $this, 'filter_plugin_action_links' ] );
 		$this->bootstrap_seo_engine();
 		WebKernelAI_Security_Features::init();
@@ -91,21 +92,6 @@ class WebKernelAI_Security {
 			'<a href="' . esc_url( $settings_url ) . '" style="font-weight:700;">' . esc_html__( 'Settings', 'webkernelai-security' ) . '</a>',
 		];
 		return array_merge( $custom_links, $links );
-	}
-
-	public function filter_plugin_row_meta( $links, $file ) {
-		if ( plugin_basename( __FILE__ ) === $file ) {
-			$license_obj = new WebKernelAI_Security_License();
-			$tier        = $license_obj->get_active_tier();
-			$is_pro      = in_array( strtolower( $tier ), [ 'pro', 'professional', 'enterprise', 'scale' ], true );
-
-			if ( $is_pro ) {
-				$links[] = '<span style="background:linear-gradient(135deg, #7c3aed, #4f46e5); color:#fff; font-weight:800; font-size:10px; padding:2px 8px; border-radius:9999px; text-transform:uppercase; letter-spacing:0.5px; box-shadow:0 1px 2px rgba(124,58,237,0.3); display:inline-flex; align-items:center; gap:4px;">✨ ' . esc_html( ucfirst( $tier ) ) . ' Edition Active</span>';
-			} else {
-				$links[] = '<span style="background:#f1f5f9; color:#475569; font-weight:700; font-size:10px; padding:2px 7px; border-radius:9999px; border:1px solid #cbd5e1; display:inline-flex; align-items:center; gap:3px;">⚡ Free Edition</span>';
-			}
-		}
-		return $links;
 	}
 
 	public function add_dashboard_widgets() {
@@ -257,11 +243,14 @@ class WebKernelAI_Security {
 			'revoked'      => [ 'label' => 'Revoked', 'bg' => '#fef2f2', 'color' => '#991b1b', 'border' => '#fecaca' ],
 		];
 		$status_info = $reg_status_label[ $identity['registration_status'] ] ?? $reg_status_label['unregistered'];
+		if ( ! get_option( WebKernelAI_Security_Options::OVERRIDE_ENABLED, true ) ) {
+			$status_info = [ 'label' => 'Disconnected — Re-pair Required', 'bg' => '#fef2f2', 'color' => '#991b1b', 'border' => '#fecaca' ];
+		}
 		?>
 		<style>
 			.wka-settings-container { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 1000px; margin: 24px 20px 0 0; }
 			.wka-header { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 32px; color: #0f172a; margin-bottom: 28px; box-shadow: 0 1px 3px 0 rgba(0,0,0,0.03); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 24px; border-left: 5px solid #2563eb; }
-			.wka-header-title { margin: 0; font-size: 26px; font-weight: 800; tracking: -0.02em; color: #0f172a; }
+			.wka-header-title { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: #0f172a; }
 			.wka-header-desc { margin: 10px 0 0 0; font-size: 13px; color: #475569; max-width: 660px; line-height: 1.6; }
 			.wka-status-badge { padding: 8px 16px; border-radius: 9999px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
 			.wka-status-dot { height: 8px; width: 8px; border-radius: 50%; display: inline-block; }
@@ -270,7 +259,7 @@ class WebKernelAI_Security {
 			.wka-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 28px; box-shadow: 0 1px 3px 0 rgba(0,0,0,0.02); margin-bottom: 28px; }
 			.wka-card-title { margin-top: 0; font-size: 17px; font-weight: 800; color: #0f172a; border-bottom: 1px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 22px; display: flex; align-items: center; gap: 10px; }
 			.wka-field-group { margin-bottom: 20px; }
-			.wka-label { display: block; font-weight: 700; font-size: 12px; color: #475569; margin-bottom: 8px; text-transform: uppercase; tracking: 0.05em; }
+			.wka-label { display: block; font-weight: 700; font-size: 12px; color: #475569; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em; }
 			.wka-input-wrap { display: flex; gap: 10px; align-items: center; }
 			.wka-code-field { flex: 1; background: #f8fafc; border: 1px solid #cbd5e1; padding: 10px 14px; border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; color: #334155; word-break: break-all; font-weight: 500; }
 			.wka-copy-btn { background: #ffffff; border: 1px solid #cbd5e1; color: #475569; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px; transition: all 0.2s; box-shadow: 0 1px 2px 0 rgba(0,0,0,0.05); }
@@ -318,15 +307,6 @@ class WebKernelAI_Security {
 					<div>
 						<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
 							<h1 class="wka-header-title">WebKernelAI Protection</h1>
-							<?php if ( $is_pro ) : ?>
-								<span style="background: linear-gradient(135deg, #7c3aed, #4f46e5); color:#fff; font-size: 12px; font-weight: 800; padding: 4px 12px; border-radius: 9999px; display:inline-flex; align-items:center; gap:4px; box-shadow: 0 2px 4px rgba(124,58,237,0.3); text-transform:uppercase;">
-									✨ <?php echo esc_html( $tier ); ?> Active
-								</span>
-							<?php else : ?>
-								<span style="background: #f1f5f9; color:#475569; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 9999px; border:1px solid #cbd5e1;">
-									⚡ Free Edition
-								</span>
-							<?php endif; ?>
 						</div>
 						<p class="wka-header-desc">
 							<?php if ( $is_pro ) : ?>
@@ -503,13 +483,76 @@ class WebKernelAI_Security {
 						<li class="wka-feature-item"><span class="wka-feature-icon">🗺️</span><div><h4 class="wka-feature-title">Dynamic Sitemaps & Schema</h4><p class="wka-feature-desc">Sub-indices, rich snippets, and entity schema tags managed centrally.</p></div></li>
 						<li class="wka-feature-item"><span class="wka-feature-icon">🔒</span><div><h4 class="wka-feature-title">Security Hardening</h4><p class="wka-feature-desc">HTTP headers, brute-force locks, user enumeration blocking, and custom login URL mapping.</p></div></li>
 					</ul>
+
+					<?php
+					$is_connected   = WebKernelAI_Security_Identity::is_connected();
+					$override_on    = (bool) get_option( WebKernelAI_Security_Options::OVERRIDE_ENABLED, false );
+					$hardening_cfg  = get_option( WebKernelAI_Security_Options::HARDENING_CONFIG, [] );
+					$seo_cfg        = get_option( WebKernelAI_Security_Options::CONTROL_CONFIG, [] );
+					$waf_rules      = get_option( WebKernelAI_Security_Options::WAF_RULES, [] );
+
+					$module_rows = [
+						[
+							'name'   => 'Web Application Firewall (WAF)',
+							'active' => $is_connected && $override_on && ( ! empty( $waf_rules ) || true ),
+						],
+						[
+							'name'   => 'Security Hardening',
+							'active' => $is_connected && ! empty( array_filter( (array) $hardening_cfg ) ),
+						],
+						[
+							'name'   => 'Malware & Vulnerability Scanner',
+							'active' => $is_connected,
+						],
+						[
+							'name'   => 'Request Telemetry Beacon',
+							'active' => $is_connected,
+						],
+						[
+							'name'   => 'SEO, Sitemaps & Redirects',
+							'active' => $is_connected && $override_on && ! empty( $seo_cfg ),
+						],
+						[
+							'name'   => 'Trust Badge',
+							'active' => $is_connected && ! empty( get_option( WebKernelAI_Security_Options::TRUST_BADGE_ENABLED, false ) ),
+						],
+					];
+					?>
+					<div style="margin-top:24px; padding-top:18px; border-top:1px solid #e2e8f0;">
+						<h3 style="margin:0 0 12px 0; font-size:14px; font-weight:800; color:#0f172a;">Module Status</h3>
+						<?php if ( ! $is_connected ) : ?>
+							<p style="margin:0 0 12px 0; font-size:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; padding:8px 12px; border-radius:8px;">
+								Not connected to WebKernelAI Dashboard. All active protection modules (including WAF) are dormant until paired.
+							</p>
+						<?php endif; ?>
+						<div style="display:flex; flex-direction:column; gap:8px;">
+							<?php foreach ( $module_rows as $mod ) : ?>
+								<?php
+								if ( ! $is_connected ) {
+									$badge_text  = 'Not Connected';
+									$badge_style = 'background:#fef2f2; color:#991b1b; border:1px solid #fecaca;';
+								} elseif ( $mod['active'] ) {
+									$badge_text  = 'Active';
+									$badge_style = 'background:#f0fdf4; color:#166534; border:1px solid #bbf7d0;';
+								} else {
+									$badge_text  = 'Inactive';
+									$badge_style = 'background:#f8fafc; color:#475569; border:1px solid #cbd5e1;';
+								}
+								?>
+								<div style="display:flex; align-items:center; justify-content:space-between; font-size:12px; padding:6px 0; border-bottom:1px dashed #f1f5f9;">
+									<span style="color:#334155; font-weight:600;"><?php echo esc_html( $mod['name'] ); ?></span>
+									<span style="padding:2px 10px; border-radius:9999px; font-weight:700; font-size:11px; <?php echo esc_attr( $badge_style ); ?>">
+										<?php echo esc_html( $badge_text ); ?>
+									</span>
+								</div>
+							<?php endforeach; ?>
+						</div>
+					</div>
 				</div>
 			</div>
 		</div>
 		<?php
 	}
 }
-
-register_deactivation_hook( __FILE__, '__return_null' );
 
 WebKernelAI_Security::get_instance();

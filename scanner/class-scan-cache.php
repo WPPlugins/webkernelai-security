@@ -13,7 +13,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class WebKernelAI_Security_Scan_Cache {
 
-	private const CACHE_OPTION_PREFIX = 'webkernelai_scan_cache_';
+	private const CACHE_TRANSIENT     = 'webkernelai_security_scan_cache_map';
+	private const MAX_CACHE_ENTRIES   = 5000;
 	private const SESSION_OPTION_PREFIX = 'webkernelai_scan_sess_';
 
 	/**
@@ -50,21 +51,32 @@ class WebKernelAI_Security_Scan_Cache {
 	 * Get cached file metadata (mtime and size).
 	 */
 	public static function get_file_cache( $filepath ) {
-		$key = self::CACHE_OPTION_PREFIX . md5( $filepath );
-		return get_option( $key, null );
+		$map = get_transient( self::CACHE_TRANSIENT );
+		if ( ! is_array( $map ) ) {
+			return null;
+		}
+		$key = md5( $filepath );
+		return $map[ $key ] ?? null;
 	}
 
 	/**
-	 * Update cached file metadata.
+	 * Update cached file metadata (bounded to MAX_CACHE_ENTRIES).
 	 */
 	public static function update_file_cache( $filepath, $hash, $size, $mtime ) {
-		$key = self::CACHE_OPTION_PREFIX . md5( $filepath );
-		$data = [
+		$map = get_transient( self::CACHE_TRANSIENT );
+		if ( ! is_array( $map ) ) {
+			$map = [];
+		}
+		$key         = md5( $filepath );
+		$map[ $key ] = [
 			'hash'  => $hash,
 			'size'  => $size,
 			'mtime' => $mtime,
 		];
-		update_option( $key, $data, false );
+		if ( count( $map ) > self::MAX_CACHE_ENTRIES ) {
+			$map = array_slice( $map, -self::MAX_CACHE_ENTRIES, null, true );
+		}
+		set_transient( self::CACHE_TRANSIENT, $map, DAY_IN_SECONDS );
 	}
 
 	/**

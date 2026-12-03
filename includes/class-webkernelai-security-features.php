@@ -27,7 +27,7 @@ class WebKernelAI_Security_Features {
 		add_action( 'password_reset', [ __CLASS__, 'monitor_password_reset' ], 10, 2 );
 
 		// 2. Brute Force Lockout
-		add_filter( 'authenticate', [ __CLASS__, 'guard_brute_force' ], 1, 3 );
+		add_filter( 'authenticate', [ __CLASS__, 'guard_brute_force' ], 30, 3 );
 
 		// 3. Custom Login URL Routing
 		add_action( 'init', [ __CLASS__, 'guard_login_url' ], 1 );
@@ -297,7 +297,8 @@ class WebKernelAI_Security_Features {
 		
 		if ( $is_wp_login ) {
 			// 1. Check cookie bypass first (essential for form POST submissions)
-			if ( isset( $_COOKIE['wka_login_bypass'] ) && '1' === $_COOKIE['wka_login_bypass'] ) {
+			$expected_bypass = hash_hmac( 'sha256', 'wka_login_bypass|' . ( $_SERVER['REMOTE_ADDR'] ?? '' ), wp_salt( 'auth' ) );
+			if ( isset( $_COOKIE['wka_login_bypass'] ) && hash_equals( $expected_bypass, sanitize_text_field( wp_unslash( $_COOKIE['wka_login_bypass'] ) ) ) ) {
 				return; // Cookie matching, let login/POST continue
 			}
 
@@ -311,7 +312,8 @@ class WebKernelAI_Security_Features {
 
 			if ( ( '' !== $secret_key && hash_equals( $secret_key, $provided ) ) || hash_equals( $fallback, $provided ) ) {
 				// Set cookie valid for 10 minutes so subsequent POSTs/redirects work automatically
-				setcookie( 'wka_login_bypass', '1', time() + 600, '/', '', is_ssl(), true );
+				$bypass_token = hash_hmac( 'sha256', 'wka_login_bypass|' . ( $_SERVER['REMOTE_ADDR'] ?? '' ), wp_salt( 'auth' ) );
+				setcookie( 'wka_login_bypass', $bypass_token, time() + 600, '/', '', is_ssl(), true );
 				return; // Secret matching, let login continue
 			}
 

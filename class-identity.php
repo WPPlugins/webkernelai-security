@@ -274,6 +274,18 @@ class WebKernelAI_Security_Identity {
 		return in_array( $revocation, array( 'revoked', 'suspended' ), true );
 	}
 
+	/**
+	 * Check if the plugin has an active, non-revoked connection to WebKernelAI Dashboard.
+	 *
+	 * @return bool
+	 */
+	public static function is_connected(): bool {
+		return self::is_registered()
+			&& ! self::is_revoked()
+			&& '' !== self::get_site_id()
+			&& '' !== (string) get_option( WebKernelAI_Security_Options::HMAC_SECRET_ENC, '' );
+	}
+
 	// ─────────────────────────────────────────────────────────────────────────
 	// Bootstrapping — called on plugin activation
 	// ─────────────────────────────────────────────────────────────────────────
@@ -501,6 +513,30 @@ class WebKernelAI_Security_Identity {
 		if ( ! $verified ) {
 			WebKernelAI_Security_DB::log_event( 'pairing_failed', 'critical', array( 'reason' => 'invalid_dashboard_signature' ) );
 			return new WP_Error( 'wk_invalid_sig', __( 'Dashboard registration signature verification failed.', 'webkernelai-security' ), array( 'status' => 403 ) );
+		}
+
+		// IND-001: Parse and bind signed registration_json fields.
+		$reg_data = json_decode( $registration_json, true );
+		if ( ! is_array( $reg_data ) ) {
+			return new WP_Error( 'wk_invalid_reg_json', __( 'Invalid registration payload JSON.', 'webkernelai-security' ), array( 'status' => 400 ) );
+		}
+		if ( isset( $reg_data['site_id'] ) && (string) $reg_data['site_id'] !== self::get_site_id() ) {
+			return new WP_Error( 'wk_site_id_mismatch', __( 'Signed registration site_id mismatch.', 'webkernelai-security' ), array( 'status' => 403 ) );
+		}
+		if ( isset( $reg_data['challenge'] ) ) {
+			$expected_challenge = (string) get_transient( self::PAIRING_CHALLENGE_TRANSIENT );
+			if ( '' === $expected_challenge || ! hash_equals( $expected_challenge, (string) $reg_data['challenge'] ) ) {
+				return new WP_Error( 'wk_challenge_mismatch', __( 'Signed registration challenge mismatch.', 'webkernelai-security' ), array( 'status' => 403 ) );
+			}
+		}
+		if ( isset( $reg_data['hmac_secret_hex'] ) && ! hash_equals( strtolower( trim( $hmac_secret_hex ) ), strtolower( trim( (string) $reg_data['hmac_secret_hex'] ) ) ) ) {
+			return new WP_Error( 'wk_hmac_mismatch', __( 'Signed registration HMAC secret mismatch.', 'webkernelai-security' ), array( 'status' => 403 ) );
+		}
+		if ( isset( $reg_data['ed25519_pubkey_hex'] ) && ! hash_equals( strtolower( trim( $ed25519_pubkey_hex ) ), strtolower( trim( (string) $reg_data['ed25519_pubkey_hex'] ) ) ) ) {
+			return new WP_Error( 'wk_pubkey_mismatch', __( 'Signed registration public key mismatch.', 'webkernelai-security' ), array( 'status' => 403 ) );
+		}
+		if ( isset( $reg_data['timestamp'] ) && abs( time() - (int) $reg_data['timestamp'] ) > 300 ) {
+			return new WP_Error( 'wk_reg_expired', __( 'Signed registration timestamp expired.', 'webkernelai-security' ), array( 'status' => 403 ) );
 		}
 
 		// Store the dashboard's Ed25519 public key.
